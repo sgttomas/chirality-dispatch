@@ -78,7 +78,8 @@ each finding, and flag gaps. This example needs no edits.
    by its brief and read its complete answer.
 4. Check a surprising citation by opening the relevant tool call and
    result. Ask the same worker to reconsider the finding in light of an
-   amendment. Compare the original and revised answers.
+   amendment. Compare the original and revised answers. Check how much
+   of the earlier input the worker reused and how soon it began responding.
 
 Repeat with a cloud-backed T3 caller. In both cases the caller should
 be able to integrate the contribution without loading the whole collection
@@ -227,14 +228,48 @@ replay uncertain work automatically.
 | Failed or cancelled | Check the reason and outstanding effects before commissioning new work. |
 | Outcome unknown | Refer to the local operator. Hold uncertain capacity until reconciled. A tool receipt can settle a change without proving job success. |
 
+## Prompt caching across turns
+
+On a long TASK, a short follow-up should let oMLX reuse work it has already
+done. Pi can send the full conversation again. When the opening sequence
+of tokens matches a prefix still in cache, oMLX can skip prefill for the
+reused tokens and process the remaining input. Reopening a Pi session
+recovers the conversation. It does not guarantee a cache hit.
+
+**D-10 · Stable prefix.** Across compatible turns, preserve the system
+instructions, tool definitions and their order, including when a new Pi
+process resumes the thread. Keep changing values such as job IDs, timestamps
+and progress counters out of the prefix. Apply necessary changes to the
+assignment, tools or model even when they reduce reuse.
+
+**D-11 · Append new work.** Append instructions, tool results, steering
+and follow-ups in conversation order. Leave earlier messages intact when
+continuing the same work. If Pi must compact the context, preserve the
+thread record and make the compaction visible when examining cache reuse.
+
+**D-12 · Per-request measurements.** Let the caller inspect usage in T3
+for each worker inference request, including several within one turn.
+Show total input tokens, cached input tokens, fresh input tokens, output
+tokens and time to first token. Count each input token once, with fresh
+input equal to total input less cached input. Measure from the worker's
+inference request to the first generated token, separately from time in
+the Dispatch queue. Mark missing measurements as unavailable.
+
+**D-13 · Recovery without cache.** After eviction or an inference server
+restart, allow full prefill from the saved Pi context. Preserve the brief,
+prior results, pending instructions and checks. Never repeat a tool action
+to rebuild the cache. If execution was interrupted, apply D-09 before
+continuing.
+
 ## System boundary and evidence
 
 T3 owns conversation and coordination. Keep MCP as the caller interface.
 Dispatch accepts jobs, manages shared capacity and gives the caller
 access to the worker thread, controls and results. Stock Pi owns execution,
 tools and session history through its private RPC interface. oMLX runs
-the owner's selected model on the Pro and manages inference. Projects
-supply their methods, sources and task-specific checks. Library skill
+the owner's selected model on the Pro and owns inference and prefix caching.
+Dispatch preserves opportunities for reuse and reports what oMLX reused.
+Projects supply their methods, sources and task-specific checks. Library skill
 selection, agent profiles, assessment of professional judgment, a second
 agent environment and a workflow engine are outside Dispatch.
 
@@ -254,6 +289,12 @@ UTF-16 code units of final text. It exposes fixed review choices and counts.
 The proposed free-form assignments, full thread access and end-to-end
 use with Pi as both caller and worker still need demonstration.
 
+The [interactive proof](../test/interactive.test.ts) preserves prior
+messages but removes the review tool on recheck. That change can break
+the matching prefix early. The runner records input and output counts
+without a separate cache-read count. Phase 4 measured job throughput
+and latency on short requests. Reuse on long TASK threads remains unmeasured.
+
 ## How to examine the proposal
 
 | Requirements | Future demonstration |
@@ -263,6 +304,9 @@ use with Pi as both caller and worker still need demonstration.
 | D-04 to D-06 | Reconnect from a second project conversation without the job ID. Find the thread, recover a long answer through its last qualification and compare the ordered messages and tool results with the Pi session. Read only new activity. Verify no extra turn ran. Separately interrupt generation and identify the incomplete answer. |
 | D-05 and D-08 | Wait for a question, disconnect and answer it on return. Trace an unsupported conclusion to the source the worker used. Ask for a correction in the same thread. Check both contributions, their evidence and the delivery of each instruction. |
 | D-06 to D-09 | Race callers, lose acknowledgements, saturate capacity and withdraw queued and active jobs. Restart during work. Withhold a simulated receipt. Verify recovery without replay and release of capacity after cleanup. |
+| D-10 and D-11 | Use a long synthetic brief, a tool result, steering and a short follow-up. Resume in a fresh Pi process. Compare the rendered token prefixes and the appended messages. Repeat with a deliberate tool change and with compaction. |
+| D-12 | Compare the same follow-up with and without a cached prefix while keeping the model loaded. Demonstrate fewer fresh input tokens on a hit. Reconcile T3's counts and timings with the inference measurements. Check that missing usage stays distinguishable from zero. |
+| D-09 and D-13 | Evict the prefix between turns, then repeat after restarting the inference server. Confirm the worker can use prior evidence and follow the correction under the same acceptance checks. Verify that completed tool calls were never replayed. |
 
 Deliver a T3 connection, the Pro service and [operator guidance](operations.md)
 for local inspection, recovery, capacity reduction and rollback. Preserve
@@ -281,4 +325,4 @@ copying identifiers or repeating the brief.
 | --- | --- |
 | How should the owner select model and effort? | At direction confirmation, consider per-assignment choices with owner-set project defaults under D-02. This lets the owner change effort between a scan and a comparison without reconfiguring the service. |
 | How long should threads remain available? | Owner and operator agree on how far back callers need to find, read and resume work before relying on retention or turnover. |
-| What load is useful? | Measure representative briefs, long responses and simultaneous jobs. Include a Pi caller sharing local inference capacity with its TASK. The operator proposes limits for the owner before setting service targets. The synthetic three-slot setting is only a starting observation. |
+| What load is useful? | Measure cache reuse, fresh prefill and time to first token on representative threads, alone and with a Pi caller sharing local inference capacity. Include long responses and simultaneous jobs. The operator proposes limits for the owner before setting service targets. The synthetic three-slot setting is only a starting observation. |
