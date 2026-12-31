@@ -1,5 +1,7 @@
 # Chirality Dispatch
 
+[Dispatch Agent 0 startup](init-prompt.md) · [Project instructions](AGENTS.md)
+
 Dispatch lets a T3 Code agent assign a fixed, synthetic engineering register check to a
 fresh local Pi worker on a Mac. The worker uses oMLX. The caller can disconnect and
 retrieve the verified counts later. Version 0.3 runs independent assignments
