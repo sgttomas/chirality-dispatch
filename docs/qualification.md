@@ -27,13 +27,35 @@ variable name. The corrected provider uses Pi's dollar-prefixed interpolation. T
 test now verifies the authorization header. No credential is recorded in the request body
 captures.
 
-## Remaining boundary
+## Phase 1 closure on 31 December 2026
 
-The existing T3 conversation did not load a newly registered tool. Verification used
-the exact saved command through the MCP SDK. A fresh project agent invoking the tools
-through T3's own tool picker remains unobserved. The two-client test used SDK clients
-with distinct credentials. Two conversations sharing the configured project token
-share the same authority.
+A project conversation invoked both submit_job and get_job through T3's native
+Dispatch integration. Inline and lookup both completed and returned the expected
+one missing basis and two revision conflicts. While a further native lookup was
+running, two separate launches of the configured T3 stdio command reconnected to
+the same job. Each recovered the same ID on duplicate submission and received busy
+for competing work. The original conversation retrieved the verified result.
+The extra clients were SDK connections, not additional human conversations. Project
+conversations with the same registered credential share authority.
+
+### Warm model baseline
+
+Three more alternating pairs through native T3 completed with the same counts.
+Times include transport and status observation at approximately 240 ms intervals.
+These are small synthetic samples, not a capacity benchmark.
+
+| Mode | Observed completion (seconds) | Median | Submit response (ms) |
+| --- | --- | --- | --- |
+| Inline | 2.680, 2.766, 2.791 | 2.766 | 78, 43, 45 |
+| Lookup | 2.991, 2.781, 3.068 | 2.991 | 41, 40, 66 |
+
+The Pro reported 60.68 GiB model memory before and after, not peak system use.
+oMLX recorded nine requests and 156 generated tokens across the six jobs. Its
+server-wide average generation rate moved from 76.9 to 77.2 tokens/s. This number
+includes prior traffic. The 107-character prompt measurements above are HTTP
+system-message lengths, excluding tools and model chat templates.
+
+## Remaining boundary
 
 The automated crash case reopens a database with an unfinished assignment.
 The live daemon restart was idle. No live power loss or hardware failure was induced.
