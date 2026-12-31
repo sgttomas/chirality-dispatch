@@ -1,25 +1,38 @@
 ---
 name: dispatch-product-requirements
-description: Delegate a bounded Chirality TASK from T3 Code to a local Pi worker and recover its contribution.
+description: Bring a practitioner's own local models into a distributed team of agents through Pi.
 metadata:
   kind: proposal
   surface: requirements
 ---
 # Chirality Dispatch
 
-**Draft for direction.** T3 Code should be able to start a Pi TASK,
-follow its work, read the complete answer and continue the same thread
-through Dispatch. The owner selects the model and reasoning effort.
-Phase 3 remains omitted. The [running proof](../README.md) still uses
-one synthetic packet and returns verified counts.
+**Draft for direction.** The [running proof](../README.md) supports one
+synthetic exercise. This document describes the proposed product.
+
+## Purpose
+
+Chirality Dispatch lets practitioners choose how their own local models
+contribute to a distributed team of agents. The practitioner decides what
+to entrust to a local worker, which model it runs and what it needs to
+know. From the conversation where they direct the team, they can inspect
+the work, redirect it and decide how to use the result.
+
+Organising and directing such teams is a fundamental capability Chirality
+is developing. It puts the [Thesis and Framework](https://github.com/sgttomas/chirality-library/blob/library-v5.4.0/docs/thesis/CHIRALITY_FRAMEWORK.md)
+into practice. A person can delegate substantial work while retaining
+judgment about what matters and what to rely on. App, Project and SWBPIPE
+extend that capability into professional practice. Each application
+determines how agents participate in its work.
 
 ## The work Dispatch should make possible
 
-While working in T3, I want to ask an agent to hand a piece of work to
-a local worker and carry on. I want the answer back in T3. If something
-looks wrong, I want my agent to see what the worker read and did, correct
-the brief and pick up where it left off. I should be able to do this
-without opening a terminal on the Pro or copying messages between sessions.
+While I work with an agent in T3 Code on a delivery plan, I want a local
+worker to check the dates against the latest amendments. If it finds a
+conflict, I want to see which amendment it used, correct its brief if
+necessary and have my coordinating agent show me what changes in the
+plan. I should be able to do this without opening a terminal on the Pro
+or copying messages between sessions.
 
 The T3 agent can itself run in Pi. For example, Agent 0 or WORKING_ITEMS
 using T3's Pi provider can assign a TASK to a separate Pi session on the
@@ -71,7 +84,9 @@ of timing obligations and report which ones may conflict. The worker
 should identify superseded text, cite the file, revision and passage for
 each finding, and flag gaps. This example needs no edits.
 
-1. Start the TASK from the conversation. Continue other work while it runs.
+1. Choose the local worker's model and reasoning effort independently of
+   the caller. Start the TASK from the conversation. While it runs, have
+   the caller prepare a provisional delivery plan from the issue list.
 2. Inspect the worker's progress and answer a question from T3. Redirect
    the worker to the current amendments while it is working.
 3. Reconnect from another conversation in the same project. Find the TASK
@@ -80,10 +95,14 @@ each finding, and flag gaps. This example needs no edits.
    result. Ask the same worker to reconsider the finding in light of an
    amendment. Compare the original and revised answers. Check how much
    of the earlier input the worker reused and how soon it began responding.
+5. In the original conversation, have the caller retrieve the revised
+   finding and show which planned dates it affects. The person directing
+   the work decides whether to revise the plan or seek clarification.
 
-Repeat with a cloud-backed T3 caller. In both cases the caller should
-be able to integrate the contribution without loading the whole collection
-or the entire worker thread into its own context.
+Repeat with a cloud-backed T3 caller, keeping the local worker selection
+and brief fixed. In both cases the caller should be able to integrate
+the contribution without loading the whole collection or the entire
+worker thread into its own context.
 
 ### What the caller needs back
 
@@ -128,8 +147,10 @@ keys, retries and connections on the caller's behalf. The person directing
 the work should not have to manage identifiers, author a configuration
 file for each task or register a new kind of job.
 
-**D-02 · Worker context.** For each omitted selection, use only a project
-default explicitly set by the owner. Check the combination against what
+**D-02 · Worker context.** The owner can choose the local worker's model
+and reasoning effort independently of the T3 caller's provider, model
+and effort. For each omitted selection, use only a project default
+explicitly set by the owner. Check the combination against what
 the owner permits and the Pro supports. Refuse an undefined, disallowed
 or unsupported choice with a clear reason. Record the effective choices
 at admission and verify them when Pi starts. Never substitute.
@@ -263,15 +284,23 @@ continuing.
 
 ## System boundary and evidence
 
-T3 owns conversation and coordination. Keep MCP as the caller interface.
-Dispatch accepts jobs, manages shared capacity and gives the caller
-access to the worker thread, controls and results. Stock Pi owns execution,
-tools and session history through its private RPC interface. oMLX runs
-the owner's selected model on the Pro and owns inference and prefix caching.
+T3 Code and Pi are the chosen upstream dependencies. T3 is where the
+practitioner directs the team, including work with frontier models. Stock Pi
+runs each local TASK with its own instructions, tools and session history.
+Pi can also run the coordinating agent inside T3.
+
+Dispatch manages local assignments and shared capacity. Through MCP,
+the T3 caller can assign, inspect, steer and continue a TASK. Dispatch
+uses Pi's private RPC interface to work with the local session. oMLX runs the
+selected model on the Pro and owns inference and prefix caching.
 Dispatch preserves opportunities for reuse and reports what oMLX reused.
-Projects supply their methods, sources and task-specific checks. Library skill
-selection, agent profiles, assessment of professional judgment, a second
-agent environment and a workflow engine are outside Dispatch.
+
+Projects supply their methods, sources and task-specific checks. This
+proposal requires no integration with a particular professional application.
+Replacing T3, supporting additional control environments and building a
+workflow engine are outside scope. Phase 3 remains omitted. Dispatch
+leaves skill selection, agent profiles and assessment of professional
+judgment to others.
 
 At revision `11c1d7c`, the [MCP interface](../src/http.ts) and
 [ledger](../src/ledger.ts) provide scoped asynchronous jobs. Conversations
@@ -299,7 +328,7 @@ and latency on short requests. Reuse on long TASK threads remains unmeasured.
 
 | Requirements | Future demonstration |
 | --- | --- |
-| D-01 to D-03 | Run the first trial from both caller setups with a plain brief and an eligible skill. Inspect actual worker requests for the relevant instructions, sources and tools. Confirm the parent's prompt and history stay out. Try a missing revision. |
+| D-01 to D-03 | Run the first trial from both caller setups with a plain brief and an eligible skill. Verify the selected local model and effort stayed the same when the caller changed. Inspect worker requests for the intended instructions, sources and tools. Confirm the parent's prompt and history stay out. Try a missing revision. |
 | D-01, D-02, D-06 to D-08 | Vary effort, omit a choice with no default and try an unsupported combination. Change a default between retries. Verify stable recovery, conflict on changed input and a clear explanation if continuation is impossible. |
 | D-04 to D-06 | Reconnect from a second project conversation without the job ID. Find the thread, recover a long answer through its last qualification and compare the ordered messages and tool results with the Pi session. Read only new activity. Verify no extra turn ran. Separately interrupt generation and identify the incomplete answer. |
 | D-05 and D-08 | Wait for a question, disconnect and answer it on return. Trace an unsupported conclusion to the source the worker used. Ask for a correction in the same thread. Check both contributions, their evidence and the delivery of each instruction. |
@@ -317,7 +346,8 @@ For validation, have the person directing work try an unseen synthetic
 assignment from a configured T3 project. Compare the time and steps to a
 checked contribution with direct Pi use. Observe whether they can recover
 a thread, diagnose a wrong answer and get a correction without leaving T3,
-copying identifiers or repeating the brief.
+copying identifiers or repeating the brief. Ask them to identify which
+decision the local contribution informed and what evidence supports it.
 
 ## Decisions to settle
 
