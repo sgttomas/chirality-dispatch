@@ -2,8 +2,9 @@
 
 [Dispatch Agent 0 startup](init-prompt.md) · [Project instructions](AGENTS.md)
 
-The [draft product requirements](docs/PRD.md) propose delegating a bounded
-TASK and returning its full answer when explicitly cleared for sharing.
+The [draft product requirements](docs/PRD.md) propose letting T3 agents,
+including those using Pi, delegate to an independent Pi TASK worker, read
+the full answer and inspect or continue the worker's thread through Dispatch.
 The instructions below apply to the synthetic proof, which returns verified
 counts and keeps worker answers on the Pro.
 

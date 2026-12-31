@@ -7,61 +7,82 @@ metadata:
 ---
 # Chirality Dispatch
 
-**Draft for direction.** The owner selects the model and reasoning effort.
-T3 should receive the worker's full answer for tasks explicitly cleared for
-sharing. Phase 3 remains omitted. The delegation design and first trial
-below are proposed. The [running proof](../README.md) retains its synthetic
-inputs and restricted returns.
+**Draft for direction.** T3 Code should be able to start a Pi TASK,
+follow its work, read the complete answer and continue the same thread
+through Dispatch. The owner selects the model and reasoning effort.
+Phase 3 remains omitted. The [running proof](../README.md) still uses
+one synthetic packet and returns verified counts.
 
 ## The work Dispatch should make possible
 
-An agent working with me in T3 Code should be able to give a local Pi worker
-one piece of work, stay responsible for the whole, and use the worker's actual
-answer. I should be able to change the assignment, see what happened to it
-and inspect what the caller relied on. A worker should need only the role,
-brief, sources, method and tools relevant to its contribution.
+While working in T3, I want to ask an agent to hand a piece of work to
+a local worker and carry on. I want the answer back in T3. If something
+looks wrong, I want my agent to see what the worker read and did, correct
+the brief and pick up where it left off. I should be able to do this
+without opening a terminal on the Pro or copying messages between sessions.
 
-Running Pi directly can give one person a short prompt. Dispatch earns its
-place when multiple T3 conversations need the same local capacity, an
-enforceable limit on what each worker can do and a reliable way to recover
-work after the caller disconnects.
+The T3 agent can itself run in Pi. For example, Agent 0 or WORKING_ITEMS
+using T3's Pi provider can assign a TASK to a separate Pi session on the
+Pro. The same Dispatch operations should work with a cloud-backed caller.
+The caller can read the worker's thread. The worker receives the assignment
+without inheriting T3's system prompt or the caller's conversation.
+
+### Project setup
+
+Configure the Dispatch connection once for a trusted T3 project. Its
+conversations share access to the project's Dispatch threads. Sending a
+brief, reading answers and following up require no separate sharing
+approval. A caller using a cloud provider can send thread content to that
+provider as part of its context. The owner chooses the environment and
+providers appropriate for the work.
+
+Dispatch relies on the existing project connection and the worker's
+configured workspace and tools. Per-task clearance, a separate permission
+system for individual conversations and a new filesystem sandbox are
+outside this proposal.
 
 ## Who assigns, who returns, who integrates
 
 Use the division of responsibility in [Chirality Library 5.4.0](https://github.com/sgttomas/chirality-library/tree/library-v5.4.0).
-The caller can work directly or delegate when that helps. These examples
-illustrate who owns the work. Dispatch checks the caller's actual authority
-independently of the role name.
+The T3 caller can work directly or delegate. Agent 0 and either manager
+can use the same project connection.
 
 | Participant | Responsibility |
 | --- | --- |
-| Owner | Set purpose, model and effort choices, grants and sharing limits. Reserve consequential decisions and acceptance. |
+| Owner | Choose the purpose, environment, models and reasoning effort. Reserve consequential decisions and acceptance. |
 | [HELP_HUMAN](https://github.com/sgttomas/chirality-library/blob/library-v5.4.0/agents/AGENT_HELP_HUMAN.md) in T3 | Agent 0 can assign a bounded contribution directly and check how the return fits the owner's objective. |
 | [HELPS_HUMANS](https://github.com/sgttomas/chirality-library/blob/library-v5.4.0/agents/AGENT_HELPS_HUMANS.md) in T3 | A design lead can ask for evidence or a comparison and apply it to the design discussion. |
 | [WORKING_ITEMS](https://github.com/sgttomas/chirality-library/blob/library-v5.4.0/agents/AGENT_WORKING_ITEMS.md) in T3 | When responsible for implementation, divide work, coordinate contributors, check their evidence, carry repairs and integrate the result. Remain in the top-level undertaking. |
 | [TASK](https://github.com/sgttomas/chirality-library/blob/library-v5.4.0/agents/AGENT_TASK.md) in Pi | Complete one bounded assignment, check and repair it within authority, clean up and return to the caller. Report a false premise, missing source, conflict or need for coordination. Start no agents. |
-| Dispatch operator | Configure local access and capacity, inspect retained evidence and reconcile uncertain outcomes on the Pro. |
+| Dispatch operator | Set up the service, manage capacity and reconcile uncertain outcomes on the Pro. |
 
-The caller checks the return against the actual work, owns follow-through
-and accounts for the delegate's cleanup. A manager can integrate several
-results. No manager is required between Agent 0 and TASK. A Dispatch job
-does not create a T3 thread or make the worker a project manager.
+Agent 0 can assign work directly. The caller checks the return, integrates
+it and accounts for cleanup. A **TASK thread** is the conversation with
+one Pi worker, including its follow-ups. A **job** is one assignment or
+follow-up in that thread. Dispatch makes the thread available through MCP.
+This does not require a second top-level T3 conversation.
 
 ## First trial on the Pro
 
-Give the worker a read-only collection of synthetic specifications, amendments
-and issue lists on the Pro. The caller knows the collection and revision,
-but need not load the files into the T3 conversation. Ask which current
-timing obligations might conflict. Require citations to the file, revision
-and passage, the scope actually examined and any gaps. Keep an obsolete
-clause inside the collection and a similarly named file outside the grant.
-The worker must distinguish the superseded text and have no access to the
-excluded file.
+Start in T3 with Agent 0 or WORKING_ITEMS running through the Pi provider.
+Give the caller a reference to a collection of synthetic specifications,
+amendments and issue lists on the Pro. Ask it to delegate a comparison
+of timing obligations and report which ones may conflict. The worker
+should identify superseded text, cite the file, revision and passage for
+each finding, and flag gaps. This example needs no edits.
 
-The caller should be able to check the cited lines against the same revision
-using the project's authorised reader, then change the question without
-sending the collection through T3 or changing Dispatch. This trial grants
-read-only access. Other assignments may have different permissions.
+1. Start the TASK from the conversation. Continue other work while it runs.
+2. Inspect the worker's progress and answer a question from T3. Redirect
+   the worker to the current amendments while it is working.
+3. Reconnect from another conversation in the same project. Find the TASK
+   by its brief and read its complete answer.
+4. Check a surprising citation by opening the relevant tool call and
+   result. Ask the same worker to reconsider the finding in light of an
+   amendment. Compare the original and revised answers.
+
+Repeat with a cloud-backed T3 caller. In both cases the caller should
+be able to integrate the contribution without loading the whole collection
+or the entire worker thread into its own context.
 
 ### What the caller needs back
 
@@ -81,33 +102,30 @@ assign the same comparison while preparing a larger revision.
 > the answer and evidence references to me. Leave resolution to the owner.
 > Make no edits.
 
-For this cleared task, T3 should receive the worker's complete answer.
-An illustrative return follows.
+An illustrative full answer follows.
 
 > A says “before release” and B says “within five days after release.”
 > I checked both quotations against revision 1. If both refer to the same
 > submission and release, their timing conflicts. Neither passage says
 > whether a second submission is expected. I cannot settle that from A and B.
 
-The qualification matters. A count of one conflict would lose it. The caller
-can inspect the evidence, question the premise and commission a follow-up
-using an authorised third passage. The first answer remains available with
-its original basis. The worker cannot fetch that passage on its own authority.
-
-Repeat with permission to process the same passages locally and no permission
-to share the answer. T3 should receive the job status and evidence reference.
-The authorised local reviewer should be able to use that reference to examine
-the answer on the Pro. A withheld answer is distinct from a failed task.
+A count of one conflict would lose that qualification. The caller can
+inspect the passages in the thread and ask the worker to check a third
+passage for a second submission. The first answer stays available.
 
 ## The assignment and return
 
-**D-01 · Brief.** Accept a new bounded objective in the caller's words.
-Carry the purpose, open question, relevant context and source revisions,
-permitted reads, writes and tools, expected output, checks, reserved choices,
-integrator and return route. Allow a brief alone or a supplied method.
-The caller may convey the owner's model and reasoning effort selections
-per assignment and must be able to change the question without changing Dispatch.
-A job type or a skill name alone is insufficient to convey the assignment.
+**D-01 · Brief.** Start a TASK with a plain-language assignment. Use the
+project's configured workspace, tools, model and effort defaults so the
+caller only needs to supply what differs for this task. The brief can
+include sources, a method, expected output, checks, work limits, reserved
+choices and who will integrate the result. The caller can convey the
+owner's model and reasoning effort selections per assignment.
+
+Return a stable thread reference and job receipt promptly. Handle request
+keys, retries and connections on the caller's behalf. The person directing
+the work should not have to manage identifiers, author a configuration
+file for each task or register a new kind of job.
 
 **D-02 · Worker context.** For each omitted selection, use only a project
 default explicitly set by the owner. Check the combination against what
@@ -115,76 +133,58 @@ the owner permits and the Pro supports. Refuse an undefined, disallowed
 or unsupported choice with a clear reason. Record the effective choices
 at admission and verify them when Pi starts. Never substitute.
 
-Start fresh assignments in independent Pi sessions. The caller supplies
-the TASK duties and project rules that apply to this assignment.
-Include only what the worker needs, preserving all binding constraints.
-Exclude the T3 system prompt, parent transcript, unrelated instructions,
-other sessions and ambient home configuration.
+Start fresh assignments in independent Pi sessions even when both agents
+use the same provider and model. The caller supplies the applicable TASK
+duties and project rules. Keep the T3 system prompt, parent transcript,
+unrelated sessions and ambient home configuration out of the worker's
+context.
 
-**D-03 · Sources and authority.** If a skill is supplied, the caller or
-project resolves its version, checks TASK eligibility and supplies the
-applicable method and resources. Give the worker the materials or a verified
-route to the intended revisions on the Pro. A path on the caller's machine
-alone is insufficient. Report missing or incompatible material, stop the
-dependent part and preserve useful independent work.
+**D-03 · Working materials.** Let the worker use the project's ordinary
+Pi tools and workspace on the Pro. A brief can refer to files there
+without copying their contents into T3. If a skill is supplied, the
+caller or project resolves its version, checks TASK eligibility and
+supplies the applicable method and resources. Identify missing files,
+wrong revisions or unavailable tools in the thread. Continue work that
+can be completed independently and ask the caller for what is missing.
 
-Dispatch enforces the intersection of the project grant, brief and host
-capabilities before exposing inputs or tools. Even a read-only worker must
-be unable to read outside its authorised sources. Deny access when that
-boundary cannot be enforced. Instructions, documents and role names cannot
-expand it. Reuse a Pi session only for an explicit continuation whose grant
-still covers the retained context. Otherwise require a fresh assignment
-with permitted inputs or report why the continuation cannot proceed.
+**D-04 · Answer and thread access.** Return the worker's complete final
+answer to the T3 caller by default. Preserve its wording, qualifications,
+evidence references and unresolved matters. Identify partial work and
+distinguish the worker's claims from independently performed checks.
 
-**D-04 · Return.** For an assignment explicitly cleared for sharing with the
-caller, return the full final answer, including qualifications, checks,
-evidence references, work location where applicable and unresolved matters.
-Preserve wording and disclose partial completion. Never silently replace
-the answer with counts, a summary or truncated text. Distinguish worker
-statements, independent checks and the caller's acceptance. No separate
-report file is required.
+From T3, let the caller find active and past TASK threads by brief, status
+and recent activity. It can read the full ordered thread or just the part
+it needs, including the assignment, worker messages, questions, answers,
+steering, tool calls and their results, reported errors and follow-ups.
+It can request changes since its last read. Reading the thread must not
+start a worker turn or append history to the worker's prompt.
 
-If the completed answer exceeds one message, let the authorised caller
-recover the entire answer in order after a disconnect without rerunning
-the worker. Recheck clearance for every part. Revocation stops further
-delivery. If generation itself stopped early, identify the result as
-incomplete. An evidence reference alone cannot fulfil a cleared return.
+If a response spans several messages, make the complete text retrievable
+in order across a disconnect, without gaps, duplicates or a rerun. If
+generation itself ended early, show that the answer is incomplete. Keep
+routine status checks small so the caller can inspect a long tool result
+only when useful.
 
-The Pro enforces the owner's sharing policy for the assignment, every
-source available to the worker including prior turns, and the recipient.
-The brief can request sharing but cannot grant it. If two T3 conversations
-present the same identity and only one is cleared, withhold the answer
-from both until the intended recipient can be identified.
+**D-05 · Examination and repair.** From a finding in T3, let the caller
+trace the work to the relevant turn, source revision, tool output and
+checks. Preserve the original contribution when the caller requests a
+correction. For changed work, identify affected files, what was checked
+and what still needs attention. A successful run alone cannot establish
+correctness, integration or human acceptance.
 
-Keep session history, credentials, private diagnostics and tool traces local.
-Check the permitted inputs and destination before work and the effective
-clearance at each delivery. Reassess the full context on follow-up and
-after steering. If sharing is absent, revoked or uncertain, retain the answer
-locally. Return only safe status and an opaque evidence reference to an
-authorised caller. Apply the same limits to questions, intermediate messages,
-errors and retries.
-
-**D-05 · Examination and repair.** Keep the effective brief, source identities,
-worker selection, controls, answer and check results available to the
-authorised reviewer on the Pro. Make missing or expired evidence explicit.
-After restart, a caller can recover the result permitted by D-04, ask for a
-scoped repair and distinguish each contribution. For changed work, account for
-the authorised targets, reconciliation, checks and cleanup. A successful
-run alone cannot establish correctness, integration or human acceptance.
-Where a worker cannot finish, its return must identify the obstacle, what
-it completed and what the caller needs to resolve.
+After a service restart the caller can reopen the thread and recover
+earlier answers through Dispatch. Show any missing or expired history
+and whether the Pi session can still be continued. Keep routine inspection
+and repair in T3. The operator handles uncertain outcomes on the Pro.
 
 ## Control across conversations
 
-**D-06 · Receipt and access.** Bind work to the authenticated client and
-project. Acknowledgement means durable receipt. Identical retries with
-the same request key in scope recover the same job and original selections,
-even after a default changes. Changed content under that key, including
-a different model or reasoning effort, conflicts. Recheck current authority
-before executing queued work or disclosing results.
-An ID alone grants no access. Protect every operation, including retrieval
-of a previously cleared answer. An inaccessible ID reveals nothing about
-another project.
+**D-06 · Receipt and recovery.** Use the existing client and project
+identity. Another conversation with the same connection can find, read
+and control the same TASK. Acknowledgement means durable receipt.
+Identical retries with the same request key recover the same job and
+original selections, even after a default changes. Changed content under
+that key, including a different model or reasoning effort, conflicts.
 
 **D-07 · Shared capacity.** Bound active and waiting work across callers.
 Reserve capacity atomically. Allow a caller to decline to queue. Keep other
@@ -193,18 +193,21 @@ cannot run alongside active work, report busy or queue within limits when
 requested. Never displace an active job. Disjoint assignments can proceed
 concurrently. The integrator identifies overlapping writes before delegation.
 
-**D-08 · Interaction.** Let the caller retrieve a question, answer it,
-redirect active work within its authority and request a distinct follow-up.
-Distinguish a requested direction from one delivered to Pi. Preserve
-ordering, earlier answers and the link between jobs. A late direction must
-never silently start new work. If a requested model or effort is incompatible
-with the session, refuse resumption explicitly. Let the caller decide whether
-to start a fresh assignment.
+**D-08 · Interaction.** From T3, let the caller answer a question, steer
+active work, stop it or send a follow-up in the same TASK thread. Show
+whether the worker received a direction. Keep turns in order, even when
+two conversations act at once. Report a late or conflicting instruction
+without silently starting new work. A follow-up gets its own job and
+uses the earlier context. If the requested continuation is incompatible
+with the session, explain why and let the caller choose whether to start
+fresh.
 
-Let the caller distinguish waiting for capacity, active work, waiting for
-input and cleanup. Show elapsed time, recent progress and resource use
-where available and permitted by D-04. Distinguish unavailable observations
-from inactivity. Keep source text, tool arguments and other projects private.
+Let the caller wait for a question or completion, or return later to
+check the thread. The person directing the work should not have to keep
+asking T3 to check again. Show whether work is queued, running, waiting
+for input or cleaning up.
+Include elapsed time, recent activity and resource use where available.
+Distinguish unavailable observations from inactivity.
 
 **D-09 · Interruption.** Keep the job observable independently of a client
 timeout. Enforce separate waiting and execution limits across host sleep.
@@ -216,19 +219,19 @@ replay uncertain work automatically.
 | What T3 observes | What the caller can rely on |
 | --- | --- |
 | Busy | Nothing accepted. Retry later. |
-| Lost submission reply | Repeat the same request with the same key. |
+| Lost submission reply | The caller can recover the original job by retrying the same request. |
 | Queued | The job is durable. No worker has been reserved. Withdrawal is possible. |
 | Running or awaiting input | Check progress or intervene within scope. A question can expire. |
 | Withdrawal requested | Cleanup is pending. An operation may still finish. |
-| Finished | Retrieve the permitted return and check status. Identify partial work and anything left unchecked. |
+| Finished | Read the full answer and checks. Identify partial work and anything left unchecked. |
 | Failed or cancelled | Check the reason and outstanding effects before commissioning new work. |
 | Outcome unknown | Refer to the local operator. Hold uncertain capacity until reconciled. A tool receipt can settle a change without proving job success. |
 
 ## System boundary and evidence
 
 T3 owns conversation and coordination. Keep MCP as the caller interface.
-Dispatch admits assignments, enforces permissions and resource limits,
-conveys controls and returns, and preserves evidence. Stock Pi owns execution,
+Dispatch accepts jobs, manages shared capacity and gives the caller
+access to the worker thread, controls and results. Stock Pi owns execution,
 tools and session history through its private RPC interface. oMLX runs
 the owner's selected model on the Pro and manages inference. Projects
 supply their methods, sources and task-specific checks. Library skill
@@ -247,21 +250,19 @@ the retired Engine references for admission and recovery.
 
 The proof [configures one model](../src/config.ts). Its [Pi runner](../src/pi-runner.ts)
 fixes reasoning effort, disables built-in tools and retains at most 8,192
-UTF-16 code units of final text. Those trials did not exercise new
-briefs, general file access or complete answer delivery. The trusted worker
-lacks an OS sandbox. A tool list alone cannot qualify private inputs or writes.
+UTF-16 code units of final text. It exposes fixed review choices and counts.
+The proposed free-form assignments, full thread access and end-to-end
+use with Pi as both caller and worker still need demonstration.
 
 ## How to examine the proposal
 
 | Requirements | Future demonstration |
 | --- | --- |
-| D-01 to D-03 | Compare plain and skill-based briefs from Agent 0 and a manager. Inspect the actual model requests, including tool turns. Confirm only applicable instructions and tools reached Pi. Check that a missing revision or ineligible method is reported at the responsible step. |
-| D-02 and D-03 | Place a synthetic marker outside the authorised collection. Verify the worker cannot retrieve it, write, or delegate, even when a permitted document directs it to do so. Narrow the grant and attempt to resume a session that saw more. |
-| D-01, D-02, D-06 to D-08 | Vary effort across assignments, omit a choice with no default and request an unsupported combination. Change a default between retries. Confirm stable recovery, conflict on changed input, refusal of an incompatible continuation and bounded waiting under resource contention. |
-| D-04 to D-06 | Recover a long answer after a disconnect and compare it with the local text through its final qualification. Separately interrupt generation and confirm the caller can tell the difference. Revoke permission partway through delivery and check that further retrieval stops. |
-| D-04 and D-08 | Give two conversations the same credential but clear only one. Change projects and try a follow-up with restricted material. Check the entire exchange, including progress, questions and retries, for disclosure using synthetic markers. |
-| D-05 and D-08 | Supply a false premise and a plausible but unsupported conclusion. Check the cited revision independently, request a repair, disconnect during a question and reconnect. Verify ordering, control delivery and permitted access to both results. |
-| D-06 to D-09 | Race clients, lose acknowledgements, saturate capacity and withdraw queued and active jobs. Advance time across deadlines and restart during work. Withhold a simulated receipt. Verify scope, actual launches, recovery without replay and capacity release after cleanup. |
+| D-01 to D-03 | Run the first trial from both caller setups with a plain brief and an eligible skill. Inspect actual worker requests for the relevant instructions, sources and tools. Confirm the parent's prompt and history stay out. Try a missing revision. |
+| D-01, D-02, D-06 to D-08 | Vary effort, omit a choice with no default and try an unsupported combination. Change a default between retries. Verify stable recovery, conflict on changed input and a clear explanation if continuation is impossible. |
+| D-04 to D-06 | Reconnect from a second project conversation without the job ID. Find the thread, recover a long answer through its last qualification and compare the ordered messages and tool results with the Pi session. Read only new activity. Verify no extra turn ran. Separately interrupt generation and identify the incomplete answer. |
+| D-05 and D-08 | Wait for a question, disconnect and answer it on return. Trace an unsupported conclusion to the source the worker used. Ask for a correction in the same thread. Check both contributions, their evidence and the delivery of each instruction. |
+| D-06 to D-09 | Race callers, lose acknowledgements, saturate capacity and withdraw queued and active jobs. Restart during work. Withhold a simulated receipt. Verify recovery without replay and release of capacity after cleanup. |
 
 Deliver a T3 connection, the Pro service and [operator guidance](operations.md)
 for local inspection, recovery, capacity reduction and rollback. Preserve
@@ -269,17 +270,15 @@ access to existing evidence and the synthetic regression exercise. Resolve
 compatibility with existing callers before replacing the installed service.
 
 For validation, have the person directing work try an unseen synthetic
-assignment, recover it after a disconnect and use the answer to revise the
-next question. Compare the time and effort to reach a checked contribution
-with direct Pi use. Check whether the caller can discover a bad assumption
-without routinely reading the worker's session.
+assignment from a configured T3 project. Compare the time and steps to a
+checked contribution with direct Pi use. Observe whether they can recover
+a thread, diagnose a wrong answer and get a correction without leaving T3,
+copying identifiers or repeating the brief.
 
 ## Decisions to settle
 
 | Question | Proposed treatment and decision point |
 | --- | --- |
-| What authority should the first TASK exercise? | Start with the read-only trial and enforce the source boundary before the first read. The owner determines when to include scoped edits. Before enabling them demonstrate confinement, disjoint ownership, repair and recovery. |
-| How should the owner select model and effort? | At direction confirmation, consider per-assignment choices with owner-set project defaults under D-02. This lets the owner change effort between a scan and a comparison without reconfiguring the service. A fixed choice per project would defer that capability. |
-| Who can retrieve a cleared return? | The owner defines the recipient before enabling shared answers. Start with an authenticated client and project only when every conversation using that identity may receive the answer. Require a distinguishable recipient for narrower grants. |
-| How long must evidence remain usable? | Owner and operator agree on retention, expiry and retry behaviour before relying on turnover. |
-| What load is useful? | Measure representative brief sizes, answer lengths and simultaneous jobs. The operator proposes limits for the owner before setting service targets. The synthetic three-slot setting is only a starting observation. |
+| How should the owner select model and effort? | At direction confirmation, consider per-assignment choices with owner-set project defaults under D-02. This lets the owner change effort between a scan and a comparison without reconfiguring the service. |
+| How long should threads remain available? | Owner and operator agree on how far back callers need to find, read and resume work before relying on retention or turnover. |
+| What load is useful? | Measure representative briefs, long responses and simultaneous jobs. Include a Pi caller sharing local inference capacity with its TASK. The operator proposes limits for the owner before setting service targets. The synthetic three-slot setting is only a starting observation. |
