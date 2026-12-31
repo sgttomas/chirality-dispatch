@@ -2,11 +2,14 @@
 
 [Dispatch Agent 0 startup](init-prompt.md) · [Project instructions](AGENTS.md)
 
-The [draft product requirements](docs/PRD.md) propose letting T3 agents,
-including those using Pi, delegate to an independent Pi TASK worker, read
-the full answer and inspect or continue the worker's thread through Dispatch.
-The instructions below apply to the synthetic proof, which returns verified
-counts and keeps worker answers on the Pro.
+The [product requirements](docs/PRD.md) describe how practitioners can
+direct their own local models through independent Pi TASK workers from
+T3 Code. The owner accepted the complete PRD at `3acbfd9`. Its original
+draft heading remains part of the accepted text.
+
+The instructions below apply to the synthetic proof. It returns verified
+counts and keeps worker answers on the Pro. Full thread access and
+free-form assignments remain product requirements.
 
 ## Running proof
 

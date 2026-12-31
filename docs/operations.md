@@ -110,6 +110,10 @@ increasing capacity. Do not release an uncertain reservation to raise throughput
 
 Use an isolated checkout while the service and other oMLX clients are idle.
 These commands run actual inference outside the installed dispatcher's reservations.
+All three scripts require the exact model ID recorded in the
+[Phase 4 measurements](phase4.md#measurements). Check the qualification
+configuration against that ID before running them. The scripts reject
+other models even when the service accepts their configuration.
 Use a private qualification state folder with the same configuration and a copy
 of a quiescent ledger. Keep outputs local. The pair test aborts only its own worker.
 
@@ -119,7 +123,7 @@ node scripts/projects.ts "$STATE_DIR"
 node scripts/bench.ts "$STATE_DIR" 3 24
 ```
 
-For warm tests, load the configured model first. Use limits 1 through 4 and then reverse
+For warm tests, load the Phase 4 model first. Use limits 1 through 4 and then reverse
 order. Check memory and results between batches. For a separate cold observation
 run `node scripts/bench.ts "$STATE_DIR" 1 cold` only with the model already
 unloaded. The script does not unload any model.

@@ -11,9 +11,10 @@ metadata:
 # Working with Chirality Dispatch
 
 Start with the [Agent 0 prompt](init-prompt.md). Dispatch Agent 0
-(`HELP_HUMAN`) holds the project with the owner. We are defining the first
-product requirements for delegating from T3 Code to independent local Pi
-workers. The [running proof](README.md) supplies evidence. The owner decides
+(`HELP_HUMAN`) holds the project with the owner. The owner accepted the
+[product requirements](docs/PRD.md) at `3acbfd9` in full, including D-01
+through D-13. The draft heading identifies the text as originally presented.
+The [running proof](README.md) supplies evidence. The owner decides
 product scope, acceptance, authority, risk, release and changes to those
 decisions. No other repository's grants apply here.
 
@@ -106,12 +107,12 @@ session identifiers and private evidence out of the repository.
 
 ## Contributions and recovery
 
-Use `software-prd` for the first product definition. Keep drafts of
-`docs/PRD.md` on a task branch. Distinguish the owner's direction to write
-from acceptance of an independently examined revision. Preserve the owner's
-actual decisions, review evidence and acceptance boundary in the PR when
-hosting is available. A local commit alone establishes no acceptance. Do
-not start decomposition or implementation from a draft.
+Use `software-prd` for changes to the product requirements. Keep proposed
+revisions on a task branch. Preserve the owner's actual decisions, review
+evidence and acceptance boundary in the PR when hosting is available.
+Before decomposition, verify the integrated PRD against the accepted
+revision and its decision record. A local commit alone establishes no
+acceptance. Do not start decomposition or implementation from a draft.
 
 Check the current branch, diff, owner direction and applicable sources before
 resuming. Preserve unrelated work. Use the [entry check](tools/check_entry.py)
@@ -125,8 +126,9 @@ hosting or review evidence explicitly. No permission to publish is implied.
 
 ## Query guide
 
-There is no accepted decomposition yet. Follow the proof documents, code,
-tests and actual callers directly. The scope and query directions below
+There is no accepted decomposition yet. Begin with the PRD for product
+intent and the proof documents, code, tests and actual callers for current
+behaviour. The scope and query directions below
 apply once Dispatch has accepted scopes and declarations under `execution/`.
 From this repository root with Git, both revisions, the verified Library,
 Python 3 and PyYAML, replace `DEL-01-01` with the registered identity.
