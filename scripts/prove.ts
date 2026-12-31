@@ -22,7 +22,14 @@ async function terminal(id: string) {
   throw Error('Observation deadline. Query the existing ID before any new submission.');
 }
 try {
-  assert.deepEqual((await first.list()).sort(), ['cancel_job', 'get_job', 'submit_job']);
+  assert.deepEqual((await first.list()).sort(), [
+    'answer_job',
+    'cancel_job',
+    'follow_up',
+    'get_job',
+    'steer_job',
+    'submit_job',
+  ]);
   for (const mode of ['inline', 'lookup', 'cancel']) {
     const order = {
       client_request_id: randomUUID(),

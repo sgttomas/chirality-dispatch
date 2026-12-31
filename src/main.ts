@@ -1,4 +1,4 @@
-import { config, localModel, database } from './config.ts';
+import { config, localModel, database, stateDir } from './config.ts';
 import { Dispatch } from './dispatch.ts';
 import { Ledger } from './ledger.ts';
 import { listener } from './http.ts';
@@ -7,7 +7,7 @@ import { piExecutor } from './worker.ts';
 process.umask(0o077);
 const cfg = config();
 const ledger = new Ledger(database);
-const dispatch = new Dispatch(ledger, piExecutor(localModel(cfg.model)));
+const dispatch = new Dispatch(ledger, piExecutor(localModel(cfg.model), stateDir));
 const server = listener(dispatch, cfg.clients, cfg.publicHost);
 server.listen(cfg.port, '127.0.0.1', () => {
   ledger.recover();

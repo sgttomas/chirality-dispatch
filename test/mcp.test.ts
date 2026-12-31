@@ -55,7 +55,14 @@ test(
     await assert.rejects(connect(url, randomUUID()));
     const a = await connect(url, tokens[0]!);
     t.after(() => a.close());
-    assert.deepEqual((await a.list()).sort(), ['cancel_job', 'get_job', 'submit_job']);
+    assert.deepEqual((await a.list()).sort(), [
+      'answer_job',
+      'cancel_job',
+      'follow_up',
+      'get_job',
+      'steer_job',
+      'submit_job',
+    ]);
     await assert.rejects(a.call('submit_job', { ...order, model: 'extra' }));
     const first = await a.call('submit_job', order);
     assert.equal(first.status, 'accepted');

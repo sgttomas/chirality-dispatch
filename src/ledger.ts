@@ -1,6 +1,17 @@
+import {
+  checkTurn,
+  publicCounts,
+  acknowledged,
+  task,
+  type Turn,
+  type Selection,
+  type Focus,
+  type FollowAction,
+  type Effect,
+} from './review.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { role, records, assignment, verify, type Order } from './register.ts';
+import { role, records, assignment, type Order } from './register.ts';
 
 export type Outcome = {
   clean: boolean;
@@ -8,6 +19,8 @@ export type Outcome = {
   failure?: 'worker_error' | 'invalid_tool' | 'unconfirmed' | 'invalid_answer';
 };
 type Status =
+  | 'waiting'
+  | 'queued'
   | 'accepted'
   | 'running'
   | 'draining'
@@ -17,10 +30,20 @@ type Status =
   | 'cancelled'
   | 'unknown';
 export type View = {
-  status: Status | 'not_found' | 'busy' | 'conflict' | 'unavailable';
+  status: Status | 'not_found' | 'busy' | 'conflict' | 'unavailable' | 'too_late';
+  session_id?: string;
+  parent_job_id?: string;
+  next_job_id?: string;
+  question?: 'select_records';
+  choices?: Selection[];
+  selection?: Selection;
+  focus?: Focus;
+  steering?: Turn['steering'];
+  effect?: Effect;
+  action?: Turn['action'];
   job_id?: string;
   evidence_id?: string;
-  findings?: NonNullable<ReturnType<typeof verify>>;
+  findings?: ReturnType<typeof publicCounts>;
   reason?: string;
 };
 type Row = {
@@ -47,6 +70,8 @@ export class Ledger {
     input TEXT NOT NULL, answer TEXT, reason TEXT, findings TEXT,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope,request_key));
    CREATE UNIQUE INDEX IF NOT EXISTS one_active ON jobs(held) WHERE held=1;
+   CREATE TABLE IF NOT EXISTS turns(job TEXT PRIMARY KEY REFERENCES jobs(id),data TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS mock_register(job TEXT PRIMARY KEY REFERENCES jobs(id),applied TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, job TEXT REFERENCES jobs(id),
     at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL, detail TEXT);
   `);
@@ -73,12 +98,41 @@ export class Ledger {
   private find(id: string) {
     return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as Row | undefined;
   }
+  order(id: string): Order {
+    const row = this.db.prepare('SELECT input FROM jobs WHERE id=?').get(id)!;
+    return JSON.parse(String(row.input)).order;
+  }
+  turn(id: string): Turn | undefined {
+    const t = this.db.prepare('SELECT data FROM turns WHERE job=?').get(id);
+    return t ? JSON.parse(String(t.data)) : undefined;
+  }
+  private save(id: string, t: Turn) {
+    this.db
+      .prepare('INSERT INTO turns VALUES (?,?) ON CONFLICT(job) DO UPDATE SET data=excluded.data')
+      .run(id, JSON.stringify(t));
+  }
   private view(row: Row): View {
+    const t = this.turn(row.id);
     return {
       status: row.status,
+      ...(t
+        ? {
+            session_id: t.root,
+            parent_job_id: t.parent,
+            next_job_id: t.next,
+            action: t.action,
+            selection: t.selection,
+            focus: t.focus,
+            steering: t.steering,
+            effect: t.effect,
+          }
+        : {}),
+      ...(row.status === 'waiting'
+        ? { question: 'select_records' as const, choices: ['all_records', 'exclude_r4'] as Selection[] }
+        : {}),
       job_id: row.id,
       evidence_id: row.evidence_id,
-      ...(row.findings ? { findings: JSON.parse(row.findings) } : {}),
+      ...(row.findings ? { findings: publicCounts(JSON.parse(row.findings), t?.focus) } : {}),
       ...(row.reason ? { reason: row.reason } : {}),
     };
   }
@@ -108,11 +162,158 @@ export class Ledger {
           order.client_request_id,
           digest,
           randomUUID(),
-          JSON.stringify({ order, role, records, task: assignment(order.mode) }),
+          JSON.stringify({
+            order,
+            role,
+            records,
+            task: order.mode === 'review' ? task('review') : assignment(order.mode),
+          }),
         );
+      if (order.mode === 'review') this.save(id, { root: id, action: 'review' });
       this.event(id, 'accepted');
       return { view: this.view(this.find(id)!), created: true };
     });
+  }
+  follow(
+    scope: string,
+    parent: string,
+    key: string,
+    action: FollowAction,
+  ): { view: View; created: boolean } {
+    return this.transaction(() => {
+      const prev = this.find(parent),
+        p = this.turn(parent);
+      if (!p || prev?.scope !== scope) return { view: { status: 'not_found' }, created: false };
+      const digest = createHash('sha256')
+        .update(JSON.stringify(['follow', parent, action]))
+        .digest('hex');
+      const prior = this.db
+        .prepare('SELECT * FROM jobs WHERE scope=? AND request_key=?')
+        .get(scope, key) as Row | undefined;
+      if (prior)
+        return {
+          view: prior.digest === digest ? this.view(prior) : { status: 'conflict' },
+          created: false,
+        };
+      if (p.next) return { view: { status: 'conflict' }, created: false };
+      if (!['completed', 'accepted', 'waiting', 'running'].includes(prev.status))
+        return { view: { status: 'too_late' }, created: false };
+      const queued = prev.status !== 'completed';
+      if (!queued && this.db.prepare('SELECT id FROM jobs WHERE held=1').get())
+        return { view: { status: 'busy' }, created: false };
+      const id = randomUUID(),
+        state = queued ? 'queued' : 'accepted';
+      const order: Order = { packet: 'demo-01', mode: 'review', client_request_id: key };
+      this.db
+        .prepare(
+          'INSERT INTO jobs(id,scope,request_key,digest,evidence_id,status,held,input) VALUES (?,?,?,?,?,?,?,?)',
+        )
+        .run(
+          id,
+          scope,
+          key,
+          digest,
+          randomUUID(),
+          state,
+          Number(!queued),
+          JSON.stringify({ order, role, records, task: task(action) }),
+        );
+      this.save(parent, { ...p, next: id });
+      this.save(id, {
+        root: p.root,
+        parent,
+        action,
+        selection: p.selection,
+        effect: action === 'recheck' ? undefined : 'not_started',
+      });
+      this.event(id, state, { parent, action });
+      return { view: this.view(this.find(id)!), created: !queued };
+    });
+  }
+  ask(id: string) {
+    this.transaction(() => {
+      if (
+        this.turn(id)?.action === 'review' &&
+        this.db.prepare("UPDATE jobs SET status='waiting' WHERE id=? AND status='running'").run(id)
+          .changes
+      )
+        this.event(id, 'question', 'select_records');
+    });
+  }
+  choose(
+    scope: string,
+    id: string,
+    ...choice: ['focus', Focus] | ['selection', Selection]
+  ): { view: View; changed: boolean } {
+    return this.transaction(() => {
+      const row = this.find(id),
+        t = this.turn(id);
+      if (row?.scope !== scope || !t) return { view: { status: 'not_found' }, changed: false };
+      const [kind, value] = choice;
+      if (t[kind])
+        return { view: t[kind] === value ? this.view(row) : { status: 'conflict' }, changed: false };
+      if (row.status !== 'waiting') return { view: { status: 'too_late' }, changed: false };
+      if (kind === 'focus') {
+        t.focus = value;
+        t.steering = 'requested';
+      } else {
+        t.selection = value;
+        this.db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(id);
+      }
+      this.save(id, t);
+      this.event(id, kind, value);
+      return { view: this.view(this.find(id)!), changed: true };
+    });
+  }
+  steering(id: string, state: 'queued' | 'delivered') {
+    const t = this.turn(id);
+    if (t?.focus && t.steering !== 'delivered') {
+      t.steering = state;
+      this.save(id, t);
+      this.event(id, 'steer_' + state);
+    }
+  }
+  beginEffect(id: string) {
+    return this.transaction(() => {
+      const t = this.turn(id),
+        row = this.find(id);
+      if (t?.effect !== 'not_started' || row?.status !== 'running' || !row.held) return false;
+      this.save(id, { ...t, effect: 'in_flight' });
+      this.event(id, 'effect_admitted');
+      return true;
+    });
+  }
+  resolveEffect(id: string): Effect {
+    return this.transaction(() => {
+      const t = this.turn(id);
+      if (!t?.effect) throw Error('No simulated operation');
+      if (t.effect !== 'in_flight') return t.effect;
+      if (t.action !== 'simulate_failure')
+        this.db.prepare('INSERT INTO mock_register(job) VALUES (?)').run(id);
+      t.effect =
+        t.action === 'simulate_failure'
+          ? 'failed'
+          : t.action === 'simulate_lost_receipt'
+            ? 'unknown'
+            : 'applied';
+      this.save(id, t);
+      this.event(id, 'effect_result', t.effect);
+      return t.effect;
+    });
+  }
+  private dropQueued(id: string, reason: string) {
+    if (
+      !this.db
+        .prepare("UPDATE jobs SET status='cancelled',reason=? WHERE id=? AND status='queued'")
+        .run(reason, id).changes
+    )
+      return;
+    this.event(id, 'cancelled', reason);
+    const t = this.turn(id);
+    if (t?.parent) {
+      const p = this.turn(t.parent);
+      if (p?.next === id) this.save(t.parent, { ...p, next: undefined });
+    }
   }
   read(scope: string, id: string): View {
     const row = this.find(id);
@@ -137,17 +338,23 @@ export class Ledger {
     return this.transaction(() => {
       const row = this.find(id);
       if (row?.scope !== scope) return { status: 'not_found' };
-      if (row.status === 'accepted' || row.status === 'running') {
+      if (row.status === 'queued') this.dropQueued(id, reason);
+      if (row.status === 'accepted' || row.status === 'running' || row.status === 'waiting') {
         this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
         this.event(id, 'draining', reason);
       }
       return this.view(this.find(id)!);
     });
   }
-  finish(id: string, result: Outcome) {
-    this.transaction(() => {
+  finish(id: string, result: Outcome): string | undefined {
+    return this.transaction(() => {
       const row = this.find(id);
       if (!row?.held || row.status === 'unknown') return;
+      const t = this.turn(id);
+      if (t?.effect === 'in_flight') {
+        t.effect = 'unknown';
+        this.save(id, t);
+      }
       let state: Status,
         reason: string | null = null,
         findings = null;
@@ -157,14 +364,25 @@ export class Ledger {
       } else if (row.status === 'draining') {
         state = row.reason === 'cancel_requested' ? 'cancelled' : 'failed';
         reason = row.reason;
+      } else if (t?.effect === 'unknown') {
+        state = 'unknown';
+        reason = 'receipt_missing';
+      } else if (t?.effect === 'failed') {
+        state = 'failed';
+        reason = 'simulated_failure';
       } else if (result.failure === 'invalid_tool' || result.failure === 'invalid_answer') {
         state = 'verification_failed';
         reason = result.failure;
       } else if (result.failure || result.answer === undefined) {
         state = 'failed';
         reason = 'worker_error';
+      } else if (t?.effect) {
+        state =
+          t.effect === 'applied' && acknowledged(result.answer) ? 'completed' : 'verification_failed';
+        if (state !== 'completed') reason = 'invalid_receipt';
       } else {
-        findings = verify(result.answer);
+        findings = checkTurn(result.answer, t);
+
         state = findings ? 'completed' : 'verification_failed';
         if (!findings) reason = 'invalid_answer';
       }
@@ -172,25 +390,46 @@ export class Ledger {
         .prepare('UPDATE jobs SET status=?,held=?,reason=?,answer=?,findings=? WHERE id=?')
         .run(
           state,
-          Number(state === 'unknown'),
+          Number(state === 'unknown' || t?.effect === 'unknown'),
           reason,
           result.answer?.slice(0, 8192) ?? null,
           findings ? JSON.stringify(findings) : null,
           id,
         );
       this.event(id, state, reason);
+      if (t?.next) {
+        const next = this.turn(t.next)!;
+        if (state !== 'completed') {
+          this.dropQueued(t.next, 'parent_not_verified');
+          return;
+        }
+        this.save(t.next, { ...next, selection: t.selection });
+        if (
+          this.db
+            .prepare("UPDATE jobs SET status='accepted',held=1 WHERE id=? AND status='queued'")
+            .run(t.next).changes
+        ) {
+          this.event(t.next, 'accepted');
+          return t.next;
+        }
+      }
     });
   }
   // Only called by the sole listening service after it owns its listening socket.
   recover() {
     this.transaction(() => {
       for (const row of this.db
-        .prepare("SELECT id FROM jobs WHERE held=1 AND status!='unknown'")
+        .prepare(
+          "SELECT id FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining')",
+        )
         .all()) {
         const id = String(row.id);
         this.db
           .prepare("UPDATE jobs SET status='unknown',reason='reconcile_locally' WHERE id=?")
           .run(id);
+        const t = this.turn(id);
+        if (t?.effect === 'in_flight') this.save(id, { ...t, effect: 'unknown' });
+        if (t?.next) this.dropQueued(t.next, 'restart_unconfirmed');
         this.event(id, 'restart_unconfirmed');
       }
     });
@@ -198,10 +437,21 @@ export class Ledger {
   reconcile(id: string) {
     return this.transaction(() => {
       if (
-        !this.db.prepare("UPDATE jobs SET held=0 WHERE id=? AND held=1 AND status='unknown'").run(id)
-          .changes
+        !this.db
+          .prepare(
+            "UPDATE jobs SET held=0 WHERE id=? AND held=1 AND status IN ('unknown','cancelled','failed')",
+          )
+          .run(id).changes
       )
         return false;
+      const t = this.turn(id);
+      if (t?.effect === 'unknown') {
+        t.effect = this.db.prepare('SELECT job FROM mock_register WHERE job=?').get(id)
+          ? 'applied'
+          : 'failed';
+        this.save(id, t);
+        this.event(id, 'effect_reconciled', t.effect);
+      }
       this.event(id, 'operator_confirmed_idle');
       return true;
     });

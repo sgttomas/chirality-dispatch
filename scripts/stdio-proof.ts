@@ -12,12 +12,15 @@ const transport = new StdioClientTransport({
     ? process.argv.slice(4)
     : [fileURLToPath(new URL('./t3.ts', import.meta.url)), ...process.argv.slice(2)],
 });
-const client = new Client({ name: 'dispatch-stdio-test', version: '0.1.0' });
+const client = new Client({ name: 'dispatch-stdio-test', version: '0.2.0' });
 try {
   await client.connect(transport);
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), [
+    'answer_job',
     'cancel_job',
+    'follow_up',
     'get_job',
+    'steer_job',
     'submit_job',
   ]);
   const r = await client.callTool({

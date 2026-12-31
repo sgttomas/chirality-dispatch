@@ -95,7 +95,10 @@ node scripts/evidence.ts ../state "$EVIDENCE_ID"
 This reads the private SQLite ledger, rechecks the answer against the saved input
 and reports the event history. It never sends evidence to the cloud.
 SQLite uses WAL. Take a consistent SQLite backup for turnover, keeping the backup
-under the same access restrictions. The proof has no automatic retention policy.
+under the same access restrictions. For interactive review also retain the private Pi session directory at
+`state/sessions/<session_id>`. It contains local history. A database backup
+alone can reproduce the evidence but cannot resume the conversation. Back up
+both while quiescent. The proof has no automatic retention policy.
 
 A five-minute job deadline is independent of client timeouts. On cancellation the
 supervisor requests abort, allows five seconds for shutdown, then terminates any
@@ -109,8 +112,12 @@ outstanding work before using the following local-only command.
 node scripts/reconcile.ts ../state "$JOB_ID" --confirmed-exited
 ```
 
-It rechecks server idle, records the operator decision and releases only an unknown
-reservation. Its outcome remains unknown.
+It rechecks server idle and releases a held, uncertain reservation after recording
+the operator decision. The job preserves its original terminal state. If an effect
+is unknown, reconciliation checks the synthetic marker table by job ID. Presence
+establishes applied. Absence establishes failed only because this simulation cannot
+commit outside that database after the isolated writer is gone. A cancelled job
+can carry an applied effect. Never infer an external write outcome from this rule.
 
 For a temporary live request audit while the service is idle, run
 `node scripts/capture.ts ../state` locally. This uses actual inference capacity.
@@ -118,6 +125,26 @@ Quiesce submissions first since the recorder runs separately from admission.
 It captures synthetic JSON bodies and local results under a new private
 `capture-*` directory, without request headers. The recorder closes at the end.
 Normal execution has no recorder.
+
+## Run the interactive proof
+
+Use the same client arguments as above. The first command performs a steered review
+and a queued recheck through the project transport. The second withdraws a question
+with a pending successor. Omit DISPATCH_STDIO for a direct HTTPS client.
+
+```sh
+DISPATCH_STDIO=1 node scripts/interactive.ts "$MCP_URL" "$TOKEN_FILE" review
+node scripts/interactive.ts "$MCP_URL" "$TOKEN_FILE" withdraw_question
+```
+
+A new session can also use the exercise `unsteered`. Save the last completed
+job ID of a chain. Supply that ID as the fourth argument for `recheck`,
+`simulate_apply`, `cancel_admitted`, `simulate_failure` or
+`simulate_lost_receipt`. Each adds one successor. A failed, cancelled or
+unresolved job ends that chain. The lost receipt case intentionally holds the
+slot until local reconciliation. Run it only with access to the operator command.
+The waiting window shares the five-minute execution deadline. A disconnected
+client can reconnect to answer. No other prompt or control is accepted.
 
 ## Stop or replace the service
 

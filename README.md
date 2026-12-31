@@ -2,10 +2,10 @@
 
 Dispatch lets a T3 Code agent assign a fixed, synthetic engineering register check to a
 fresh local Pi worker on a Mac. The worker uses oMLX. The caller can disconnect and
-retrieve the verified counts later. This is a Phase 0 and 1 proof, limited to one
-read-only assignment at a time.
+retrieve the verified counts later. Version 0.2 adds interactive review and simulated effects.
+One assignment runs at a time across all clients.
 
-[Contract and acceptance cases](docs/contract.md) · [Qualification record](docs/qualification.md) · [Operations](docs/operations.md)
+[Contract and acceptance cases](docs/contract.md) · [Interactive review](docs/phase2.md) · [Qualification record](docs/qualification.md) · [Operations](docs/operations.md)
 
 ## Try it in T3 Code
 
@@ -14,21 +14,30 @@ In the Dispatch project, ask an agent with the chirality-dispatch MCP tools to d
 > Submit a new demo-01 register check in lookup mode with a unique client_request_id.
 > Remember the returned job_id. Use get_job to retrieve the verified result and evidence_id.
 
-The three tools each accept one JSON object.
+Each tool takes one JSON object. For the interactive sequence start with mode `review`.
 
 | Tool | Input | Behaviour |
 | --- | --- | --- |
 | `submit_job` | `{"client_request_id":"proof-20261231-001","packet":"demo-01","mode":"lookup"}` | Returns a job ID immediately. Replace the request ID for new work. Reuse it after a lost reply. |
 | `get_job` | `{"job_id":"<returned UUID>"}` | Reads the same record from any connection with the same client and project credentials. |
 | `cancel_job` | `{"job_id":"<returned UUID>"}` | Requests withdrawal. Check get_job for the outcome. |
+| `steer_job` | `{"job_id":"<review UUID>","focus":"basis"}` | While waiting, narrow the active review to basis or revisions. |
+| `answer_job` | `{"job_id":"<review UUID>","selection":"exclude_r4"}` | Resolve the select_records question with all_records or exclude_r4. |
+| `follow_up` | `{"job_id":"<review UUID>","client_request_id":"follow-up-001","action":"recheck"}` | Queue a fresh check of both categories on the selected records. Returns a separate job and evidence ID. |
 
 `inline` supplies the four synthetic records directly and disables all tools.
 `lookup` requires one call to `lookup_register`, which reads the same records
 from memory and takes no arguments. No user-provided prompt, path or model enters Pi.
-A completed check should report one missing basis and two revision conflicts.
+A full check should report one missing basis and two revision conflicts.
 
-A busy response reserves nothing. A conflict means a previously accepted request ID was
-used for different work. Check an unavailable or timed-out submission by repeating the
+For an interactive demonstration, start a review, read its question, queue a recheck,
+steer to basis, then answer exclude_r4. The first job should report one missing basis.
+The recheck should also report the one remaining revision conflict. Only checked
+categories appear in findings. See [Phase 2](docs/phase2.md) for the live evidence
+and the simulated operation cases.
+
+A busy response reserves nothing. A conflict means an incompatible retry or
+a second choice for an already reserved step. Check an unavailable or timed-out submission by repeating the
 same request. An unknown outcome requires local reconciliation. Completion is retrieved
 by the caller. There is no native T3 child thread, completion notification or automatic
 engineering approval.
@@ -61,5 +70,5 @@ a fresh home. A small [extension](src/lookup.ts) fixes the role and tool surface
 
 Only trusted synthetic inputs are in scope. A restricted tool list and a clean environment
 do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
-Keep real project data, writes, steering, additional profiles and multiple workers outside
-this proof.
+Real project data, project writes, arbitrary instructions, additional profiles and
+multiple concurrent workers are outside this proof.

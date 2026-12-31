@@ -1,5 +1,8 @@
 # Dispatch 0.1 proof contract
 
+This is the original Phase 0 and 1 scope. [Phase 2](phase2.md) extends it with a
+separate review mode, scoped control operations and synthetic markers.
+
 ## Phase 0 scope
 
 T3 assigns one synthetic register check. Pi 1.12.0 owns each local run and oMLX owns

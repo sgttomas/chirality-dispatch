@@ -5,6 +5,7 @@ import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { z } from 'zod';
 import type { Dispatch } from './dispatch.ts';
 import type { View } from './ledger.ts';
+import { action, selection, focus } from './review.ts';
 import { submission } from './register.ts';
 
 export const identity = z.strictObject({
@@ -29,12 +30,12 @@ function response(call: () => View) {
   };
 }
 function tools(d: Dispatch, scope: string) {
-  const s = new McpServer({ name: 'chirality-dispatch', version: '0.1.0' });
+  const s = new McpServer({ name: 'chirality-dispatch', version: '0.2.0' });
   s.registerTool(
     'submit_job',
     {
       description:
-        'Check the synthetic demo-01 register locally. Reuse client_request_id on retry. Use inline for no tools or lookup for one local lookup.',
+        'Check the synthetic demo-01 register locally. Reuse client_request_id on retry. Use inline for no tools or lookup for one local lookup. Interactive review pauses for a scope answer.',
       inputSchema: submission,
     },
     (args) => response(() => d.submit(scope, args)),
@@ -56,6 +57,32 @@ function tools(d: Dispatch, scope: string) {
       inputSchema: job,
     },
     (args) => response(() => d.cancel(scope, args.job_id)),
+  );
+  s.registerTool(
+    'steer_job',
+    {
+      description:
+        'Narrow a waiting review to basis or revisions before answering. One steering choice per review.',
+      inputSchema: job.extend({ focus }),
+    },
+    (args) => response(() => d.steer(scope, args.job_id, args.focus)),
+  );
+  s.registerTool(
+    'answer_job',
+    {
+      description: 'Answer the worker’s select_records question. Choose all_records or exclude_r4.',
+      inputSchema: job.extend({ selection }),
+    },
+    (args) => response(() => d.answer(scope, args.job_id, args.selection)),
+  );
+  s.registerTool(
+    'follow_up',
+    {
+      description:
+        'Queue or resume one verified review session. Recheck both categories, or simulate one synthetic marker. Always use a new client_request_id for new work.',
+      inputSchema: job.extend({ client_request_id: submission.shape.client_request_id, action }),
+    },
+    (args) => response(() => d.follow(scope, args.job_id, args.client_request_id, args.action)),
   );
   return s;
 }

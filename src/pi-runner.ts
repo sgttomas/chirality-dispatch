@@ -1,11 +1,18 @@
 // Process-group leader. No inherited T3 configuration, service secrets or user home.
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 import { fileURLToPath } from 'node:url';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { assignment, role, type Order } from './register.ts';
 
-export type Launch = { mode: Order['mode']; baseUrl: string; model: string; apiKey: string };
+import { task, toolFor, steeringText, type Control, type Turn } from './review.ts';
+export type Launch = {
+  session?: { id: string; work: string; resume: boolean; action: Turn['action'] };
+  mode: Order['mode'];
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+};
 const send = (kind: string, detail?: unknown) => {
   if (process.connected) process.send?.({ kind, detail });
 };
@@ -28,7 +35,7 @@ async function finish(failure?: string) {
     failure = 'unconfirmed';
   }
   send('result', { answer: finalText, failure });
-  process.disconnect?.();
+  if (process.connected) process.disconnect();
 }
 async function stop() {
   if (cancelling) return;
@@ -44,15 +51,34 @@ async function stop() {
 process.on('disconnect', () => {
   if (!stopping) void stop();
 });
-process.on('message', (msg: Launch | 'cancel') => {
+let instruction: string | undefined;
+let controls = Promise.resolve();
+async function deliver(msg: Control) {
+  if (cancelling || stopping || !pi) return;
+  if (msg.type === 'steer') {
+    instruction = steeringText(msg.focus);
+    if ((await pi.steer(instruction)) !== 'queued') throw Error('Not queued');
+    send('steer_queued');
+  } else {
+    const value = msg.type === 'answer' ? msg.selection : msg.effect;
+    writeFileSync('reply.tmp', JSON.stringify(value), { mode: 0o600, flag: 'wx' });
+    renameSync('reply.tmp', 'reply.json');
+  }
+}
+process.on('message', (msg: Launch | Control | 'cancel') => {
   if (msg === 'cancel') {
     void stop();
+    return;
+  }
+  if ('type' in msg) {
+    controls = controls.then(() => deliver(msg)).catch(() => finish('unconfirmed'));
     return;
   }
   void run(msg).catch(() => finish(accepted || settled ? 'unconfirmed' : 'worker_error'));
 });
 async function run(config: Launch) {
-  const { mode, baseUrl, model, apiKey } = config;
+  const { mode, baseUrl, model, apiKey, session } = config;
+  const tool = session ? toolFor(session.action) : mode === 'lookup' ? 'lookup_register' : undefined;
   const home = process.cwd(),
     dir = join(home, 'agent');
   mkdirSync(dir, { mode: 0o700 });
@@ -95,7 +121,7 @@ async function run(config: Launch) {
   const args = [
     '--offline',
     '--no-approve',
-    '--no-session',
+    ...(session ? ['--session-dir', session.work, '--session-id', session.id] : ['--no-session']),
     '--no-extensions',
     '--no-mcp',
     '--no-skills',
@@ -108,15 +134,15 @@ async function run(config: Launch) {
     role,
     '--thinking',
     'off',
-    ...(mode === 'lookup' ? ['--tools', 'lookup_register'] : ['--no-tools']),
+    ...(tool ? ['--tools', tool] : ['--no-tools']),
   ];
   const client = (pi = new RpcClient({
     cliPath,
-    cwd: home,
+    cwd: session?.work ?? home,
     provider: 'local',
     model,
     args,
-    env: { PI_CODING_AGENT_DIR: dir, DISPATCH_MODE: mode, DISPATCH_INFERENCE_KEY: apiKey },
+    env: { PI_CODING_AGENT_DIR: dir, DISPATCH_TOOL: tool ?? '', DISPATCH_INFERENCE_KEY: apiKey },
   }));
   let resolve!: () => void;
   const done = new Promise<void>((r) => {
@@ -124,16 +150,21 @@ async function run(config: Launch) {
   });
   client.onEvent((e) => {
     if (e.type === 'tool_execution_start') {
-      if (
-        e.toolName !== 'lookup_register' ||
-        mode !== 'lookup' ||
-        ++lookups > 1 ||
-        Object.keys(e.args ?? {}).length
-      )
-        forbidden = true;
+      if (e.toolName !== tool || ++lookups > 1 || Object.keys(e.args ?? {}).length) forbidden = true;
       send('tool', { allowed: !forbidden });
+      if (!forbidden && tool === 'ask_register') send('question');
+      if (!forbidden && tool === 'mark_reviewed') send('simulate');
     }
     if (e.type === 'tool_execution_end' && e.isError) forbidden = true;
+    if (e.type === 'message_end' && e.message.role === 'user' && instruction) {
+      const content = e.message.content;
+      if (
+        (typeof content === 'string'
+          ? content
+          : content.map((c) => (c.type === 'text' ? c.text : '')).join('')) === instruction
+      )
+        send('steer_delivered');
+    }
     if (e.type === 'message_end' && e.message.role === 'assistant') {
       lastStop = e.message.stopReason;
       finalText = e.message.content
@@ -157,9 +188,18 @@ async function run(config: Launch) {
   const status = await client.getState();
   if (status.model?.provider !== 'local' || status.model?.id !== model) return finish('worker_error');
   if (cancelling) return;
+  if (session) {
+    if (
+      status.sessionId !== session.id ||
+      !status.sessionFile ||
+      session.resume !== status.messageCount > 0
+    )
+      return finish('worker_error');
+    send('session', { resumed: session.resume, priorMessages: status.messageCount });
+  }
   let disposition;
   try {
-    disposition = await client.prompt(assignment(mode));
+    disposition = await client.prompt(session ? task(session.action) : assignment(mode));
   } catch {
     return finish('unconfirmed');
   }
@@ -170,7 +210,7 @@ async function run(config: Launch) {
   if (cancelling) return;
   send('settled');
   if (cancelled || lastStop === 'error' || lastStop === 'aborted') return finish('worker_error');
-  if (forbidden || lookups !== (mode === 'lookup' ? 1 : 0)) return finish('invalid_tool');
+  if (forbidden || lookups !== (tool ? 1 : 0)) return finish('invalid_tool');
   if (lastStop !== 'stop') return finish('invalid_answer');
   await finish();
 }

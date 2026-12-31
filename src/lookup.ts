@@ -1,22 +1,53 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { records, role } from './register.ts';
+import { selected, selection } from './review.ts';
 
+// A one-use rendezvous in the worker's private, ephemeral home. Neither path
+// nor file contents are supplied by the model. The parent publishes by rename.
+async function reply(signal?: AbortSignal) {
+  const path = join(process.env.HOME!, 'reply.json');
+  while (!signal?.aborted) {
+    try {
+      return JSON.parse(await readFile(path, 'utf8')) as unknown;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    }
+    await delay(40, undefined, { signal });
+  }
+  throw new Error('Withdrawn');
+}
+const descriptions = {
+  lookup_register: 'Return the synthetic register once. No arguments.',
+  ask_register:
+    'Ask the coordinator which records to check and return the selected register once. No arguments.',
+  mark_reviewed: 'Submit one marker to the synthetic review ledger. No arguments.',
+};
 export default function dispatchProfile(pi: ExtensionAPI) {
   pi.on('before_agent_start', (event) => {
     event.systemPromptOptions.forceSystemPrompt = role;
   });
-  if (process.env.DISPATCH_MODE !== 'lookup') return;
+  const name = process.env.DISPATCH_TOOL;
+  if (name !== 'lookup_register' && name !== 'ask_register' && name !== 'mark_reviewed') return;
   let used = false;
   pi.registerTool({
-    name: 'lookup_register',
-    label: 'Lookup',
-    description: 'Return the synthetic register once. No arguments.',
+    name,
+    label: 'Synthetic register',
+    description: descriptions[name],
     parameters: Type.Object({}, { additionalProperties: false }),
-    async execute(_call, args) {
-      if (used || Object.keys(args).length !== 0) throw new Error('lookup unavailable');
+    async execute(_call, args, signal) {
+      if (used || Object.keys(args).length !== 0) throw new Error('Tool unavailable');
       used = true;
-      return { content: [{ type: 'text', text: JSON.stringify(records) }], details: {} };
+      const value =
+        name === 'lookup_register'
+          ? records
+          : name === 'ask_register'
+            ? selected(selection.parse(await reply(signal)))
+            : { receipt: await reply(signal) };
+      return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
     },
   });
 }

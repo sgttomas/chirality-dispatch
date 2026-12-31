@@ -1,12 +1,12 @@
 import { fork } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Execute } from './dispatch.ts';
 import type { Outcome } from './ledger.ts';
 import type { Launch } from './pi-runner.ts';
-export type LocalModel = Omit<Launch, 'mode'>;
+export type LocalModel = Omit<Launch, 'mode' | 'session'>;
 
 export async function idle(local: LocalModel) {
   try {
@@ -41,12 +41,20 @@ function terminate(pid: number) {
     /* recheck before releasing */
   }
 }
-export function piExecutor(local: LocalModel): Execute {
+export function piExecutor(local: LocalModel, stateDir?: string): Execute {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(local.baseUrl))
     throw Error('Only loopback inference is supported');
-  return async (order, signal, event) => {
+  return async (order, signal, event, interaction) => {
     const dir = await mkdtemp(join(tmpdir(), 'dispatch-pi-'));
     try {
+      let session: Launch['session'];
+      if (interaction) {
+        if (!stateDir) throw Error('Session state required');
+        const t = interaction.turn;
+        const work = join(stateDir, 'sessions', t.root);
+        if (!t.parent) await mkdir(work, { recursive: true, mode: 0o700 });
+        session = { id: t.root, work, action: t.action, resume: !!t.parent };
+      }
       if (signal.aborted) return { clean: true };
       const child = fork(new URL('./pi-runner.ts', import.meta.url), [], {
         cwd: dir,
@@ -72,7 +80,20 @@ export function piExecutor(local: LocalModel): Execute {
       let outcome: Omit<Outcome, 'clean'> | undefined;
       child.on('message', ({ kind, detail }: { kind: string; detail: any }) => {
         if (kind === 'result') outcome = detail;
-        else if (['started', 'tool', 'settled', 'model_turn'].includes(kind)) event(kind, detail);
+        else if (
+          [
+            'started',
+            'tool',
+            'settled',
+            'model_turn',
+            'session',
+            'question',
+            'simulate',
+            'steer_queued',
+            'steer_delivered',
+          ].includes(kind)
+        )
+          event(kind, detail);
       });
       child.on('error', () => {
         if (child.exitCode === null && child.signalCode === null) terminate(pid);
@@ -84,7 +105,10 @@ export function piExecutor(local: LocalModel): Execute {
       };
       signal.addEventListener('abort', stop, { once: true });
       event('launch', { pid, model: local.model, pi: '1.12.0', mode: order.mode });
-      child.send({ ...local, mode: order.mode }, (error) => {
+      interaction?.bind((message) => {
+        if (child.connected && !signal.aborted) child.send(message, () => {});
+      });
+      child.send({ ...local, mode: order.mode, session }, (error) => {
         if (error) terminate(pid);
       });
       await stopped;

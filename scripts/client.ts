@@ -1,4 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { fileURLToPath } from 'node:url';
 import type { View } from '../src/ledger.ts';
 export async function connect(url: string, token: string) {
   const endpoint = new URL(url);
@@ -7,10 +9,22 @@ export async function connect(url: string, token: string) {
     !(endpoint.protocol === 'http:' && endpoint.hostname === '127.0.0.1')
   )
     throw Error('Remote MCP requires HTTPS');
-  const client = new Client({ name: 'dispatch-proof', version: '0.1.0' });
+
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: { authorization: 'Bearer ' + token }, redirect: 'error' },
   });
+  return use(transport);
+}
+export function connectStdio(url: string, file: string) {
+  return use(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [fileURLToPath(new URL('./t3.ts', import.meta.url)), url, file],
+    }),
+  );
+}
+async function use(transport: StreamableHTTPClientTransport | StdioClientTransport) {
+  const client = new Client({ name: 'dispatch-proof', version: '0.2.0' });
   try {
     await client.connect(transport);
   } catch (e) {

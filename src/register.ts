@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const submission = z.strictObject({
   client_request_id: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
   packet: z.literal('demo-01'),
-  mode: z.enum(['inline', 'lookup']),
+  mode: z.enum(['inline', 'lookup', 'review']),
 });
 export type Order = z.infer<typeof submission>;
 
@@ -27,7 +27,7 @@ const fields = z.strictObject({
   missing_basis: z.array(z.string()),
   revision_conflicts: z.array(z.string()),
 });
-export function verify(answer: string, packet = records) {
+export function verify(answer: string, packet = records, focus?: 'basis' | 'revisions') {
   if (Buffer.byteLength(answer) > 2048) return null;
   try {
     // Disallow repeated property names, escape aliases and nested objects.
@@ -35,8 +35,8 @@ export function verify(answer: string, packet = records) {
     const value = fields.parse(JSON.parse(answer));
     const match = (ids: string[], expected: typeof records) =>
       JSON.stringify(ids.sort()) === JSON.stringify(expected.map((x) => x.id).sort());
-    const missing = packet.filter((x) => x.basis === null);
-    const conflicts = packet.filter((x) => x.required !== x.received);
+    const missing = focus === 'revisions' ? [] : packet.filter((x) => x.basis === null);
+    const conflicts = focus === 'basis' ? [] : packet.filter((x) => x.required !== x.received);
     if (!match(value.missing_basis, missing) || !match(value.revision_conflicts, conflicts)) return null;
     return { missing_basis: missing.length, revision_conflicts: conflicts.length };
   } catch {
