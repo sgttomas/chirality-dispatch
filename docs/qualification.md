@@ -9,7 +9,7 @@ The service uses authenticated Streamable HTTP over private tailnet HTTPS.
 
 | Check | Observation |
 | --- | --- |
-| TypeScript checks | Passed on Linux. |
+| TypeScript checks | Passed on Linux and macOS. |
 | Automated suite | Nine tests passed on both hosts, including real Pi and a loopback model, withdrawal during a stream, two clients, scope checks and restart recovery. |
 | Long inference | A simulated endpoint delayed the response by 61 seconds. Pi completed once and verification passed. |
 | Live model, inline | A temporary loopback recorder forwarded one body unchanged to oMLX. The system message was exactly 107 characters. The request had zero tools and contained 886 bytes. |
