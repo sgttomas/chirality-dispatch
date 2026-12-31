@@ -15,14 +15,16 @@ It receives no Dispatch bearer or T3 settings. Use only the trusted, pinned code
 and synthetic packet. This uses the existing oMLX credential, with the authority
 of that credential.
 
-Example private state/config.json, with placeholders to replace on each installation.
+Example private `state/config.json` with placeholders to replace on each
+installation. Use the exact owner-selected model ID configured in oMLX.
+The proof takes this setting from the service configuration for all jobs.
 
 ```json
 {
   "port": 42631,
   "capacity": {"workers": 3, "queue": 16},
   "publicHost": "your-mac.your-tailnet.ts.net",
-  "model": "Qwen4-35B-A3B-oQ8e-mtp",
+  "model": "<local model ID>",
   "clients": [
     {"client":"t3","project":"synthetic","sha256":"<64 lowercase hex digits>"}
   ]
@@ -47,9 +49,12 @@ print(hashlib.sha256(token.encode()).hexdigest())
 PY
 ```
 
-The authenticated principal and project form the scope. Use distinct labels and
-credentials to test separation. Change or remove a digest and restart the idle
-service to rotate or revoke a token. Protect the whole account and its backups.
+The authenticated client and project form the scope. T3 conversations using
+the same registration share access to jobs in that scope, including control
+of a waiting review. The proof has no conversation-specific permissions.
+Use distinct scopes and credentials to test separation. Change or remove a
+digest and restart the idle service to rotate or revoke a token. Protect the
+whole account and its backups.
 
 For an interactive run, use `npm start`. For a persistent service, install from the
 app directory and choose one unused tailnet-only HTTPS port. Verify that the chosen
@@ -68,7 +73,8 @@ enable a public listener. Credentials are required even from loopback.
 
 ## Operating limits
 
-The [Phase 4 qualification](phase4.md) covers one to four slots with Qwen4-35B.
+The [Phase 4 qualification](phase4.md) covers one to four slots for the
+model, host and synthetic workload recorded there.
 The deployment uses three and a 16-entry general queue. Omitting capacity on a
 fresh configuration selects one slot and zero general waiting entries. Set workers
 between 1 and 4 and queue between 0 and 128. Keep one service per ledger.
@@ -113,7 +119,7 @@ node scripts/projects.ts "$STATE_DIR"
 node scripts/bench.ts "$STATE_DIR" 3 24
 ```
 
-For warm tests, load Qwen4-35B first. Use limits 1 through 4 and then reverse
+For warm tests, load the configured model first. Use limits 1 through 4 and then reverse
 order. Check memory and results between batches. For a separate cold observation
 run `node scripts/bench.ts "$STATE_DIR" 1 cold` only with the model already
 unloaded. The script does not unload any model.

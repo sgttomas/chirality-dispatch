@@ -2,6 +2,13 @@
 
 [Dispatch Agent 0 startup](init-prompt.md) · [Project instructions](AGENTS.md)
 
+The [draft product requirements](docs/PRD.md) propose delegating a bounded
+TASK and returning its full answer when explicitly cleared for sharing.
+The instructions below apply to the synthetic proof, which returns verified
+counts and keeps worker answers on the Pro.
+
+## Running proof
+
 Dispatch lets a T3 Code agent assign a fixed, synthetic engineering register check to a
 fresh local Pi worker on a Mac. The worker uses oMLX. The caller can disconnect and
 retrieve the verified counts later. Version 0.3 runs independent assignments
