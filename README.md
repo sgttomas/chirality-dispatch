@@ -7,6 +7,8 @@ One assignment runs at a time across all clients.
 
 [Contract and acceptance cases](docs/contract.md) · [Interactive review](docs/phase2.md) · [Qualification record](docs/qualification.md) · [Operations](docs/operations.md)
 
+The next planned work is [Phase 4 — concurrent execution and operational qualification](docs/phase4.md).
+
 ## Try it in T3 Code
 
 In the Dispatch project, ask an agent with the chirality-dispatch MCP tools to do the following.
