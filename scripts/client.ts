@@ -24,7 +24,7 @@ export function connectStdio(url: string, file: string) {
   );
 }
 async function use(transport: StreamableHTTPClientTransport | StdioClientTransport) {
-  const client = new Client({ name: 'dispatch-proof', version: '0.2.0' });
+  const client = new Client({ name: 'dispatch-proof', version: '0.3.0' });
   try {
     await client.connect(transport);
   } catch (e) {

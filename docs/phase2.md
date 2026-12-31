@@ -1,5 +1,7 @@
 # Interactive register review
 
+[Phase 4](phase4.md) supersedes the single-slot limit, immediate successor handoff and question deadline.
+
 The Phase 1 inline and lookup contracts remain in force. Review adds a durable
 Pi session per assignment chain, still under the same global execution limit.
 Only demo-01 and fixed choices are admitted. A new review never opens a prior session.

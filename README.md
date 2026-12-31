@@ -2,12 +2,13 @@
 
 Dispatch lets a T3 Code agent assign a fixed, synthetic engineering register check to a
 fresh local Pi worker on a Mac. The worker uses oMLX. The caller can disconnect and
-retrieve the verified counts later. Version 0.2 adds interactive review and simulated effects.
-One assignment runs at a time across all clients.
+retrieve the verified counts later. Version 0.3 runs independent assignments
+concurrently while keeping each interactive session in order. The Pro is
+configured for three workers with a shared queue.
 
 [Contract and acceptance cases](docs/contract.md) · [Interactive review](docs/phase2.md) · [Qualification record](docs/qualification.md) · [Operations](docs/operations.md)
 
-The next planned work is [Phase 4 — concurrent execution and operational qualification](docs/phase4.md).
+[Phase 4 results and operating limits](docs/phase4.md)
 
 ## Try it in T3 Code
 
@@ -38,6 +39,12 @@ The recheck should also report the one remaining revision conflict. Only checked
 categories appear in findings. See [Phase 2](docs/phase2.md) for the live evidence
 and the simulated operation cases.
 
+To queue work when all slots are reserved, include `"priority":"normal"` in
+`submit_job` or `follow_up`. Other choices are `background` and `urgent`.
+A queued job has its own ID. Read or cancel it like an active job. Priorities
+apply within each project. Omit priority for immediate submission or a busy
+response. A follow-up to a running review still waits on its parent.
+
 A busy response reserves nothing. A conflict means an incompatible retry or
 a second choice for an already reserved step. Check an unavailable or timed-out submission by repeating the
 same request. An unknown outcome requires local reconciliation. Completion is retrieved
@@ -64,7 +71,7 @@ See [operations](docs/operations.md) for the live checks.
 The project-scoped [T3 transport](scripts/t3.ts) reads a private local token file
 and carries MCP messages over HTTPS. The [listener](src/http.ts) authenticates each
 request. The [ledger](src/ledger.ts) stores the accepted input before dispatch,
-records results and holds one SQLite reservation across all clients.
+records results and enforces shared SQLite reservations across clients.
 [Dispatch](src/dispatch.ts) owns the assignment lifetime independently of HTTP.
 A separate [process group](src/worker.ts) runs [Pi RPC](src/pi-runner.ts) with
 a fresh home. A small [extension](src/lookup.ts) fixes the role and tool surface.
@@ -72,5 +79,5 @@ a fresh home. A small [extension](src/lookup.ts) fixes the role and tool surface
 
 Only trusted synthetic inputs are in scope. A restricted tool list and a clean environment
 do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
-Real project data, project writes, arbitrary instructions, additional profiles and
-multiple concurrent workers are outside this proof.
+Real project data, project writes, arbitrary instructions and additional profiles
+are outside this proof.

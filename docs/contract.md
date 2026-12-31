@@ -2,6 +2,7 @@
 
 This is the original Phase 0 and 1 scope. [Phase 2](phase2.md) extends it with a
 separate review mode, scoped control operations and synthetic markers.
+[Phase 4](phase4.md) supersedes the single-slot and server-wide idle rules.
 
 ## Phase 0 scope
 

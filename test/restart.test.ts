@@ -21,6 +21,10 @@ test(
     const root = mkdtempSync(join(tmpdir(), 'dispatch-crash-'));
     let calls = 0;
     const mock = createServer(async (req, res) => {
+      if (req.url === '/admin/api/activity') {
+        res.writeHead(404).end();
+        return;
+      }
       if (req.url === '/api/status') {
         res.end(JSON.stringify({ active_requests: 0, waiting_requests: 0, models_loading: 0 }));
         return;
@@ -130,6 +134,20 @@ test(
       await delay(50);
     }
     assert.equal((await a.call('get_job', job)).status, 'waiting');
+    // Suspend only our disposable service; leave the host and other sessions running.
+    await a.close();
+    assert.ok(server);
+    server.kill('SIGSTOP');
+    try {
+      await delay(200);
+    } finally {
+      server.kill('SIGCONT');
+    }
+    client = await connect('http://127.0.0.1:' + port + '/mcp', token);
+    const resumed = await client.call('submit_job', order);
+    assert.equal(resumed.job_id, job.job_id);
+    assert.equal(resumed.status, 'waiting');
+    assert.equal(resumed.next_job_id, queued.job_id);
     const path = join(root, 'dispatch.sqlite');
     const db = new DatabaseSync(path, { readOnly: true });
     const group = JSON.parse(

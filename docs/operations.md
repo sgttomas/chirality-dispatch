@@ -20,6 +20,7 @@ Example private state/config.json, with placeholders to replace on each installa
 ```json
 {
   "port": 42631,
+  "capacity": {"workers": 3, "queue": 16},
   "publicHost": "your-mac.your-tailnet.ts.net",
   "model": "Qwen4-35B-A3B-oQ8e-mtp",
   "clients": [
@@ -65,6 +66,58 @@ The LaunchAgent runs during the user's login session. Sleep, logout or loss of
 network may interrupt availability. The service does not start oMLX. Do not
 enable a public listener. Credentials are required even from loopback.
 
+## Operating limits
+
+The [Phase 4 qualification](phase4.md) covers one to four slots with Qwen4-35B.
+The deployment uses three and a 16-entry general queue. Omitting capacity on a
+fresh configuration selects one slot and zero general waiting entries. Set workers
+between 1 and 4 and queue between 0 and 128. Keep one service per ledger.
+
+The scheduler samples macOS pressure and oMLX activity. At 90% of oMLX's soft
+memory limit, new admissions contract to a single slot. OS warning or critical
+pressure, non-OK oMLX pressure or reaching the soft limit pauses starts.
+Missing activity or stale telemetry limits admission to one. Existing work is
+allowed to drain. Repeated cleanup uncertainty, high latency, other large
+workloads or longer prompts warrant reducing the configured cap to one or two.
+A missing request ID may require waiting for global idle. Check held jobs before
+increasing capacity. Do not release an uncertain reservation to raise throughput.
+
+### Capacity rollback
+
+1. Quiesce submitters. Inspect active and queued work locally using
+   `sqlite3 -readonly ../state/dispatch.sqlite "SELECT id,status,held FROM jobs WHERE held=1 OR status='queued'"`.
+   Allow admitted operations to settle. Cancel only authorized waiting jobs and
+   reconcile any uncertain outcomes. Preserve the private state and configuration.
+2. Set only `capacity` to `{"workers":1,"queue":0}` in the private config.
+   Keep existing client scopes and credentials. Run
+   `launchctl kill SIGTERM "gui/$(id -u)/local.chirality.dispatch"`.
+   KeepAlive restarts the service. Check the new PID and read
+   `SELECT workers,queue FROM limits` on the local ledger. A smaller limit
+   does not discard previously queued work.
+3. Verify a single lookup and its evidence. To roll back the executable as well,
+   stop the idle service, retain the current ledger and sessions, and restore the
+   preserved 0.2 app and its matching configuration. The old binary requires no
+   queued or held work and does not accept the capacity field. Never overwrite a
+   newer ledger with the pre-upgrade snapshot without accounting for later work.
+
+### Repeating the tests
+
+Use an isolated checkout while the service and other oMLX clients are idle.
+These commands run actual inference outside the installed dispatcher's reservations.
+Use a private qualification state folder with the same configuration and a copy
+of a quiescent ledger. Keep outputs local. The pair test aborts only its own worker.
+
+```sh
+node scripts/pair.ts "$STATE_DIR"
+node scripts/projects.ts "$STATE_DIR"
+node scripts/bench.ts "$STATE_DIR" 3 24
+```
+
+For warm tests, load Qwen4-35B first. Use limits 1 through 4 and then reverse
+order. Check memory and results between batches. For a separate cold observation
+run `node scripts/bench.ts "$STATE_DIR" 1 cold` only with the model already
+unloaded. The script does not unload any model.
+
 ## T3 Code
 
 Register a project MCP command named `chirality-dispatch` using the absolute Node
@@ -102,8 +155,9 @@ both while quiescent. The proof has no automatic retention policy.
 
 A five-minute job deadline is independent of client timeouts. On cancellation the
 supervisor requests abort, allows five seconds for shutdown, then terminates any
-remaining process group. It checks for process exit and polls the local server for
-idle. Unconfirmed release holds the slot as unknown. Never retry such an assignment
+remaining process group. It checks process exit and
+request-specific release through oMLX activity, falling back to global idle when
+necessary. Unconfirmed release holds the affected slot as unknown. Never retry such an assignment
 under a new ID until someone accounts for it. After a crash, inspect the recorded
 launch PID and its process group, check oMLX activity, and confirm the absence of
 outstanding work before using the following local-only command.
@@ -143,7 +197,7 @@ job ID of a chain. Supply that ID as the fourth argument for `recheck`,
 `simulate_lost_receipt`. Each adds one successor. A failed, cancelled or
 unresolved job ends that chain. The lost receipt case intentionally holds the
 slot until local reconciliation. Run it only with access to the operator command.
-The waiting window shares the five-minute execution deadline. A disconnected
+A question can wait up to 90 seconds within the five-minute execution deadline. A disconnected
 client can reconnect to answer. No other prompt or control is accepted.
 
 ## Stop or replace the service

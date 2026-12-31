@@ -1,3 +1,4 @@
+import { inspect, receipts } from './activity.ts';
 import { fork } from 'node:child_process';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -111,20 +112,64 @@ export function piExecutor(local: LocalModel, stateDir?: string): Execute {
       child.send({ ...local, mode: order.mode, session }, (error) => {
         if (error) terminate(pid);
       });
+      const witnessed = new Set<string>();
+      let checking: Promise<void> | undefined;
+      const monitor = setInterval(() => {
+        if (checking) return;
+        const ids = receipts(dir);
+        if (!ids?.length || witnessed.has(ids.at(-1)!)) return;
+        checking = inspect(local)
+          .then((activity) => {
+            if (!activity) return;
+            for (const id of ids) if (activity.ids.has(id)) witnessed.add(id);
+          })
+          .finally(() => {
+            checking = undefined;
+          });
+      }, 50);
       await stopped;
+      clearInterval(monitor);
+      await checking;
       clearTimeout(timer);
       signal.removeEventListener('abort', stop);
       if (groupAlive(pid)) terminate(pid);
-      let clean = false;
+      const ids = receipts(dir);
+      const scoped = ids?.length && (!signal.aborted || witnessed.has(ids.at(-1)!));
+      let clean = false,
+        confirmed = 0,
+        peers = 0,
+        proof = 'unknown';
       const until = Date.now() + 9000;
       while (Date.now() < until) {
-        if (!groupAlive(pid) && (await idle(local))) {
-          clean = true;
-          break;
+        if (!groupAlive(pid)) {
+          const state = scoped ? await inspect(local) : undefined;
+          if (state && ids) {
+            if (ids.some((id) => state.ids.has(id))) confirmed = 0;
+            else if (++confirmed === 2) {
+              clean = true;
+              peers = state.ids.size;
+              proof = 'requests';
+              break;
+            }
+          } else {
+            confirmed = 0;
+            if (await idle(local)) {
+              clean = true;
+              proof = 'idle';
+              break;
+            }
+          }
         }
-        await delay(250);
+        await delay(confirmed ? 40 : 150);
       }
-      event('cleanup', { groupExited: !groupAlive(pid), idle: clean });
+      event('cleanup', {
+        groupExited: !groupAlive(pid),
+        clean,
+        proof,
+        peers,
+        requests: ids?.length ?? 0,
+        witnessed: witnessed.size,
+      });
       return { ...(outcome ?? { failure: 'unconfirmed' }), clean };
     } finally {
       await rm(dir, { recursive: true, force: true });

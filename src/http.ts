@@ -30,12 +30,12 @@ function response(call: () => View) {
   };
 }
 function tools(d: Dispatch, scope: string) {
-  const s = new McpServer({ name: 'chirality-dispatch', version: '0.2.0' });
+  const s = new McpServer({ name: 'chirality-dispatch', version: '0.3.0' });
   s.registerTool(
     'submit_job',
     {
       description:
-        'Check the synthetic demo-01 register locally. Reuse client_request_id on retry. Use inline for no tools or lookup for one local lookup. Interactive review pauses for a scope answer.',
+        'Check the synthetic demo-01 register locally. Reuse client_request_id on retry. Supply optional priority (urgent, normal, background) to queue when busy. Otherwise retry a busy refusal later. Use inline for no tools or lookup for one local lookup. Interactive review pauses for a scope answer.',
       inputSchema: submission,
     },
     (args) => response(() => d.submit(scope, args)),
@@ -80,9 +80,14 @@ function tools(d: Dispatch, scope: string) {
     {
       description:
         'Queue or resume one verified review session. Recheck both categories, or simulate one synthetic marker. Always use a new client_request_id for new work.',
-      inputSchema: job.extend({ client_request_id: submission.shape.client_request_id, action }),
+      inputSchema: job.extend({
+        client_request_id: submission.shape.client_request_id,
+        priority: submission.shape.priority,
+        action,
+      }),
     },
-    (args) => response(() => d.follow(scope, args.job_id, args.client_request_id, args.action)),
+    (args) =>
+      response(() => d.follow(scope, args.job_id, args.client_request_id, args.action, args.priority)),
   );
   return s;
 }

@@ -1,7 +1,7 @@
 # Working with Chirality Dispatch
 
 Read the [proof contract](docs/contract.md) and [qualification record](docs/qualification.md).
-The repository implements one synthetic exercise with one slot. Real project data,
+The repository implements one synthetic exercise with bounded concurrency. See [Phase 4](docs/phase4.md) for the measured limits. Real project data,
 model-selected filesystem paths and changes to engineering records are outside that exercise.
 
 For a requested live demonstration use the project's chirality-dispatch MCP tools.

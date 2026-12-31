@@ -1,0 +1,464 @@
+{
+  "model": "Qwen4-35B-A3B-oQ8e-mtp",
+  "date": "2026-12-31",
+  "measures": [
+    "queue",
+    "service",
+    "end-to-end"
+  ],
+  "units": "times in ms [median,p95], rate in verified jobs/min",
+  "pooled": {
+    "1": {
+      "ms": 50334,
+      "n": 48,
+      "raw": [
+        [
+          25107,
+          1174
+        ],
+        [
+          25227,
+          1166
+        ]
+      ],
+      "rate": 57.22,
+      "times": [
+        [
+          12007,
+          23058
+        ],
+        [
+          1067,
+          1174
+        ],
+        [
+          13069.5,
+          24034
+        ]
+      ]
+    },
+    "2": {
+      "ms": 27474,
+      "n": 48,
+      "raw": [
+        [
+          13795,
+          1261
+        ],
+        [
+          13679,
+          1240
+        ]
+      ],
+      "rate": 104.83,
+      "times": [
+        [
+          5836.5,
+          11622
+        ],
+        [
+          1082.5,
+          1261
+        ],
+        [
+          6964,
+          12676
+        ]
+      ]
+    },
+    "3": {
+      "ms": 20487,
+      "n": 48,
+      "raw": [
+        [
+          10635,
+          1605
+        ],
+        [
+          9852,
+          1356
+        ]
+      ],
+      "rate": 140.58,
+      "times": [
+        [
+          4375.5,
+          8742
+        ],
+        [
+          1234.5,
+          1548
+        ],
+        [
+          5532.5,
+          9996
+        ]
+      ]
+    },
+    "4": {
+      "ms": 18173,
+      "n": 48,
+      "raw": [
+        [
+          9008,
+          1771
+        ],
+        [
+          9165,
+          2359
+        ]
+      ],
+      "rate": 158.48,
+      "times": [
+        [
+          3838.5,
+          7580
+        ],
+        [
+          1382.5,
+          2178
+        ],
+        [
+          5156,
+          8892
+        ]
+      ]
+    }
+  },
+  "warm": [
+    {
+      "cold": false,
+      "workers": 1,
+      "count": 24,
+      "verified": 24,
+      "ms": 25107,
+      "verifiedPerMinute": 57.35,
+      "requests": 36,
+      "maxHeld": 1,
+      "maxActive": 1,
+      "peakMiB": 62138,
+      "peakSoftPercent": 61,
+      "osLevel": 1,
+      "samples": 238,
+      "queueMs": {
+        "p50": 11384,
+        "p95": 22977,
+        "max": 23914
+      },
+      "serviceMs": {
+        "p50": 968,
+        "p95": 1174,
+        "max": 1178
+      },
+      "endToEndMs": {
+        "p50": 12551,
+        "p95": 23914,
+        "max": 25092
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 2,
+      "count": 24,
+      "verified": 24,
+      "ms": 13795,
+      "verifiedPerMinute": 104.39,
+      "requests": 36,
+      "maxHeld": 2,
+      "maxActive": 2,
+      "peakMiB": 62138,
+      "peakSoftPercent": 61,
+      "osLevel": 1,
+      "samples": 131,
+      "queueMs": {
+        "p50": 5834,
+        "p95": 11622,
+        "max": 12635
+      },
+      "serviceMs": {
+        "p50": 1046,
+        "p95": 1261,
+        "max": 1273
+      },
+      "endToEndMs": {
+        "p50": 6859,
+        "p95": 12676,
+        "max": 13781
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 3,
+      "count": 24,
+      "verified": 24,
+      "ms": 10635,
+      "verifiedPerMinute": 135.4,
+      "requests": 36,
+      "maxHeld": 3,
+      "maxActive": 3,
+      "peakMiB": 62138,
+      "peakSoftPercent": 61,
+      "osLevel": 1,
+      "samples": 101,
+      "queueMs": {
+        "p50": 4242,
+        "p95": 9275,
+        "max": 9284
+      },
+      "serviceMs": {
+        "p50": 1281,
+        "p95": 1605,
+        "max": 1799
+      },
+      "endToEndMs": {
+        "p50": 5559,
+        "p95": 10350,
+        "max": 10618
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 4,
+      "count": 24,
+      "verified": 24,
+      "ms": 9008,
+      "verifiedPerMinute": 159.86,
+      "requests": 36,
+      "maxHeld": 4,
+      "maxActive": 4,
+      "peakMiB": 62138,
+      "peakSoftPercent": 61,
+      "osLevel": 1,
+      "samples": 86,
+      "queueMs": {
+        "p50": 3315,
+        "p95": 7390,
+        "max": 7733
+      },
+      "serviceMs": {
+        "p50": 1499,
+        "p95": 1771,
+        "max": 1791
+      },
+      "endToEndMs": {
+        "p50": 4932,
+        "p95": 8574,
+        "max": 8993
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 4,
+      "count": 24,
+      "verified": 24,
+      "ms": 9165,
+      "verifiedPerMinute": 157.12,
+      "requests": 36,
+      "maxHeld": 4,
+      "maxActive": 4,
+      "peakMiB": 62138,
+      "footprintMiB": 60250,
+      "peakSoftPercent": 62,
+      "osLevel": 1,
+      "samples": 87,
+      "queueMs": {
+        "p50": 3856,
+        "p95": 7580,
+        "max": 7782
+      },
+      "serviceMs": {
+        "p50": 1356,
+        "p95": 2359,
+        "max": 2390
+      },
+      "endToEndMs": {
+        "p50": 5159,
+        "p95": 8892,
+        "max": 9150
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 3,
+      "count": 24,
+      "verified": 24,
+      "ms": 9852,
+      "verifiedPerMinute": 146.16,
+      "requests": 36,
+      "maxHeld": 3,
+      "maxActive": 3,
+      "peakMiB": 62138,
+      "footprintMiB": 60309,
+      "peakSoftPercent": 62,
+      "osLevel": 1,
+      "samples": 94,
+      "queueMs": {
+        "p50": 3777,
+        "p95": 8463,
+        "max": 8604
+      },
+      "serviceMs": {
+        "p50": 1157,
+        "p95": 1356,
+        "max": 1385
+      },
+      "endToEndMs": {
+        "p50": 5073,
+        "p95": 9463,
+        "max": 9838
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 2,
+      "count": 24,
+      "verified": 24,
+      "ms": 13679,
+      "verifiedPerMinute": 105.27,
+      "requests": 36,
+      "maxHeld": 2,
+      "maxActive": 2,
+      "peakMiB": 62138,
+      "footprintMiB": 60090,
+      "peakSoftPercent": 62,
+      "osLevel": 1,
+      "samples": 130,
+      "queueMs": {
+        "p50": 5831,
+        "p95": 11510,
+        "max": 12504
+      },
+      "serviceMs": {
+        "p50": 1070,
+        "p95": 1240,
+        "max": 1267
+      },
+      "endToEndMs": {
+        "p50": 6834,
+        "p95": 12515,
+        "max": 13664
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    },
+    {
+      "cold": false,
+      "workers": 1,
+      "count": 24,
+      "verified": 24,
+      "ms": 25227,
+      "verifiedPerMinute": 57.08,
+      "requests": 36,
+      "maxHeld": 1,
+      "maxActive": 1,
+      "peakMiB": 62138,
+      "footprintMiB": 59697,
+      "peakSoftPercent": 62,
+      "osLevel": 1,
+      "samples": 239,
+      "queueMs": {
+        "p50": 11463,
+        "p95": 23058,
+        "max": 24035
+      },
+      "serviceMs": {
+        "p50": 1016,
+        "p95": 1166,
+        "max": 1180
+      },
+      "endToEndMs": {
+        "p50": 12620,
+        "p95": 24034,
+        "max": 25215
+      },
+      "releases": [
+        {
+          "proof": "requests",
+          "count": 24
+        }
+      ]
+    }
+  ],
+  "cold": {
+    "cold": true,
+    "workers": 1,
+    "count": 1,
+    "verified": 1,
+    "ms": 7847,
+    "verifiedPerMinute": 7.65,
+    "requests": 1,
+    "maxHeld": 1,
+    "maxActive": 1,
+    "peakMiB": 62138,
+    "footprintMiB": 59439,
+    "peakSoftPercent": 61,
+    "osLevel": 1,
+    "samples": 69,
+    "queueMs": {
+      "p50": 0,
+      "p95": 0,
+      "max": 0
+    },
+    "serviceMs": {
+      "p50": 7846,
+      "p95": 7846,
+      "max": 7846
+    },
+    "endToEndMs": {
+      "p50": 7846,
+      "p95": 7846,
+      "max": 7846
+    },
+    "releases": [
+      {
+        "proof": "requests",
+        "count": 1
+      }
+    ]
+  },
+  "cancellationMs": [
+    99,
+    98,
+    97
+  ]
+}

@@ -1,8 +1,10 @@
+import { priority } from './admission.ts';
 import { z } from 'zod';
 
 export const submission = z.strictObject({
   client_request_id: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
   packet: z.literal('demo-01'),
+  priority: priority.optional(),
   mode: z.enum(['inline', 'lookup', 'review']),
 });
 export type Order = z.infer<typeof submission>;

@@ -1,3 +1,4 @@
+import { Admission, type Capacity, type Priority } from './admission.ts';
 import {
   checkTurn,
   publicCounts,
@@ -58,7 +59,8 @@ type Row = {
 };
 export class Ledger {
   private db: DatabaseSync;
-  constructor(path: string) {
+  private admission: Admission;
+  constructor(path: string, limit?: Capacity) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
    PRAGMA busy_timeout=5000;
@@ -69,12 +71,38 @@ export class Ledger {
     evidence_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL, held INTEGER NOT NULL CHECK(held IN (0,1)),
     input TEXT NOT NULL, answer TEXT, reason TEXT, findings TEXT,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope,request_key));
-   CREATE UNIQUE INDEX IF NOT EXISTS one_active ON jobs(held) WHERE held=1;
+
    CREATE TABLE IF NOT EXISTS turns(job TEXT PRIMARY KEY REFERENCES jobs(id),data TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS mock_register(job TEXT PRIMARY KEY REFERENCES jobs(id),applied TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, job TEXT REFERENCES jobs(id),
     at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL, detail TEXT);
   `);
+    this.admission = new Admission(this.db);
+    if (limit) this.configure(limit);
+  }
+  configure(limit: Capacity) {
+    this.transaction(() => this.admission.configure(limit));
+  }
+  throttle(max: number) {
+    this.admission.throttle(max);
+  }
+  claim() {
+    return this.transaction(() => this.reserve());
+  }
+  expire(now: number) {
+    const expired = this.db.prepare(
+      "SELECT j.id FROM jobs j JOIN tickets t ON j.id=t.job WHERE status='queued' AND submitted<=?",
+    );
+    const ids = expired.all(now - 600000);
+    if (ids.length)
+      this.transaction(() => {
+        for (const row of ids) this.dropQueued(String(row.id), 'queue_expired');
+      });
+  }
+  private reserve() {
+    const head = this.admission.claim();
+    if (head) this.event(head.id, 'accepted');
+    return head;
   }
   close() {
     this.db.close();
@@ -138,7 +166,7 @@ export class Ledger {
   }
   submit(scope: string, order: Order): { view: View; created: boolean } {
     const digest = createHash('sha256')
-      .update(JSON.stringify([order.packet, order.mode]))
+      .update(JSON.stringify([order.packet, order.mode, ...(order.priority ? [order.priority] : [])]))
       .digest('hex');
     return this.transaction(() => {
       const prior = this.db
@@ -149,12 +177,12 @@ export class Ledger {
           view: prior.digest === digest ? this.view(prior) : { status: 'conflict' },
           created: false,
         };
-      if (this.db.prepare('SELECT id FROM jobs WHERE held=1').get())
-        return { view: { status: 'busy' }, created: false };
+      const state = this.admission.decide(scope, order.priority);
+      if (state === 'busy') return { view: { status: state }, created: false };
       const id = randomUUID();
       this.db
         .prepare(
-          "INSERT INTO jobs(id,scope,request_key,digest,evidence_id,status,held,input) VALUES (?,?,?,?,?,'accepted',1,?)",
+          'INSERT INTO jobs(id,scope,request_key,digest,evidence_id,status,held,input) VALUES (?,?,?,?,?,?,?,?)',
         )
         .run(
           id,
@@ -162,6 +190,8 @@ export class Ledger {
           order.client_request_id,
           digest,
           randomUUID(),
+          state,
+          Number(state === 'accepted'),
           JSON.stringify({
             order,
             role,
@@ -169,9 +199,10 @@ export class Ledger {
             task: order.mode === 'review' ? task('review') : assignment(order.mode),
           }),
         );
+      this.admission.ticket(id, scope, order.priority, state === 'accepted');
       if (order.mode === 'review') this.save(id, { root: id, action: 'review' });
-      this.event(id, 'accepted');
-      return { view: this.view(this.find(id)!), created: true };
+      this.event(id, state);
+      return { view: this.view(this.find(id)!), created: state === 'accepted' };
     });
   }
   follow(
@@ -179,13 +210,14 @@ export class Ledger {
     parent: string,
     key: string,
     action: FollowAction,
+    rank?: Priority,
   ): { view: View; created: boolean } {
     return this.transaction(() => {
       const prev = this.find(parent),
         p = this.turn(parent);
       if (!p || prev?.scope !== scope) return { view: { status: 'not_found' }, created: false };
       const digest = createHash('sha256')
-        .update(JSON.stringify(['follow', parent, action]))
+        .update(JSON.stringify(['follow', parent, action, ...(rank ? [rank] : [])]))
         .digest('hex');
       const prior = this.db
         .prepare('SELECT * FROM jobs WHERE scope=? AND request_key=?')
@@ -198,12 +230,12 @@ export class Ledger {
       if (p.next) return { view: { status: 'conflict' }, created: false };
       if (!['completed', 'accepted', 'waiting', 'running'].includes(prev.status))
         return { view: { status: 'too_late' }, created: false };
-      const queued = prev.status !== 'completed';
-      if (!queued && this.db.prepare('SELECT id FROM jobs WHERE held=1').get())
-        return { view: { status: 'busy' }, created: false };
-      const id = randomUUID(),
-        state = queued ? 'queued' : 'accepted';
-      const order: Order = { packet: 'demo-01', mode: 'review', client_request_id: key };
+      const dependent = prev.status !== 'completed';
+      const state = this.admission.decide(scope, rank, dependent);
+      if (state === 'busy') return { view: { status: state }, created: false };
+      const queued = state === 'queued',
+        id = randomUUID();
+      const order: Order = { packet: 'demo-01', mode: 'review', client_request_id: key, priority: rank };
       this.db
         .prepare(
           'INSERT INTO jobs(id,scope,request_key,digest,evidence_id,status,held,input) VALUES (?,?,?,?,?,?,?,?)',
@@ -218,6 +250,7 @@ export class Ledger {
           Number(!queued),
           JSON.stringify({ order, role, records, task: task(action) }),
         );
+      this.admission.ticket(id, scope, rank, !queued, dependent ? parent : undefined);
       this.save(parent, { ...p, next: id });
       this.save(id, {
         root: p.root,
@@ -308,6 +341,7 @@ export class Ledger {
         .run(reason, id).changes
     )
       return;
+    this.admission.end(id);
     this.event(id, 'cancelled', reason);
     const t = this.turn(id);
     if (t?.parent) {
@@ -346,7 +380,7 @@ export class Ledger {
       return this.view(this.find(id)!);
     });
   }
-  finish(id: string, result: Outcome): string | undefined {
+  finish(id: string, result: Outcome, handoff = true): string | undefined {
     return this.transaction(() => {
       const row = this.find(id);
       if (!row?.held || row.status === 'unknown') return;
@@ -396,6 +430,7 @@ export class Ledger {
           findings ? JSON.stringify(findings) : null,
           id,
         );
+      this.admission.end(id);
       this.event(id, state, reason);
       if (t?.next) {
         const next = this.turn(t.next)!;
@@ -404,19 +439,12 @@ export class Ledger {
           return;
         }
         this.save(t.next, { ...next, selection: t.selection });
-        if (
-          this.db
-            .prepare("UPDATE jobs SET status='accepted',held=1 WHERE id=? AND status='queued'")
-            .run(t.next).changes
-        ) {
-          this.event(t.next, 'accepted');
-          return t.next;
-        }
       }
+      if (handoff) return this.reserve()?.id;
     });
   }
   // Only called by the sole listening service after it owns its listening socket.
-  recover() {
+  recover(authorized?: Set<string>) {
     this.transaction(() => {
       for (const row of this.db
         .prepare(
@@ -430,7 +458,12 @@ export class Ledger {
         const t = this.turn(id);
         if (t?.effect === 'in_flight') this.save(id, { ...t, effect: 'unknown' });
         if (t?.next) this.dropQueued(t.next, 'restart_unconfirmed');
+        this.admission.end(id);
         this.event(id, 'restart_unconfirmed');
+      }
+      for (const row of this.db.prepare("SELECT id,scope FROM jobs WHERE status='queued'").all()) {
+        if (authorized && !authorized.has(String(row.scope)))
+          this.dropQueued(String(row.id), 'access_removed');
       }
     });
   }

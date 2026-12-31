@@ -1,11 +1,14 @@
+import { capacity } from './admission.ts';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { lstatSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { identity } from './http.ts';
 import type { LocalModel } from './worker.ts';
 
-export const stateDir = process.argv[2] ?? join(homedir(), '.local/share/chirality-dispatch/state');
+export const stateDir = resolve(
+  process.argv[2] ?? join(homedir(), '.local/share/chirality-dispatch/state'),
+);
 export const database = join(stateDir, 'dispatch.sqlite');
 export function config() {
   const stat = lstatSync(stateDir);
@@ -20,6 +23,7 @@ export function config() {
         .optional(),
       model: z.string().regex(/^[a-zA-Z0-9_.-]+$/),
       clients: z.array(identity).min(1),
+      capacity: capacity.default({ workers: 1, queue: 0 }),
     })
     .parse(JSON.parse(readFileSync(join(stateDir, 'config.json'), 'utf8')));
   if (new Set(config.clients.map((c) => c.sha256)).size !== config.clients.length)
