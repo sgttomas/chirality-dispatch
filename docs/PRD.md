@@ -7,7 +7,7 @@ metadata:
 ---
 # Chirality Dispatch
 
-**Draft for direction.** The owner has selected Qwen4-35B and a full worker
+**Draft for direction.** The owner wants T3 to receive the worker's full
 answer for tasks explicitly cleared for sharing. The delegation design and
 first trial below are proposed. The [running proof](../README.md) retains
 its synthetic inputs and restricted returns.
@@ -175,10 +175,11 @@ outcomes after interruption and never replay uncertain work automatically.
 T3 owns conversation and coordination. Keep MCP as the caller interface.
 Dispatch admits assignments, enforces permissions and resource limits,
 conveys controls and returns, and preserves evidence. Stock Pi owns execution,
-tools and session history through its private RPC interface. oMLX serves
-Qwen4-35B on the Pro and manages inference. Projects supply their methods,
-sources and task-specific checks. Agent profiles, assessment of professional judgment, a second agent
-environment and a workflow engine are outside Dispatch. Phase 3 remains omitted.
+tools and session history through its private RPC interface. oMLX runs
+the owner's selected model on the Pro and manages inference. Projects
+supply their methods, sources and task-specific checks. Agent profiles,
+assessment of professional judgment, a second agent environment and a
+workflow engine are outside Dispatch. Phase 3 remains omitted.
 
 At revision `11c1d7c`, the [MCP interface](../src/http.ts) and
 [ledger](../src/ledger.ts) provide scoped asynchronous jobs. Conversations

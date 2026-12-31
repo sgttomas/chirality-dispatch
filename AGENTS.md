@@ -36,8 +36,10 @@ the appropriate host. The normal test suite uses a loopback fixture. See
 
 [Phase 2](docs/phase2.md) adds interactive review and simulated effects.
 Phase 4 supersedes earlier capacity and timing rules. Phase 3 is omitted.
-Keep the Qwen4-35B qualification tied to its tested workload. A repository
-edit confers no authority to change the installation or inspect private jobs.
+Keep qualification claims tied to the tested model, configuration and workload.
+Name specific models only in clearly labelled examples when describing the
+product. A repository edit confers no authority to change the installation
+or inspect private jobs.
 
 ## Library selection
 
