@@ -1,0 +1,28 @@
+import { config, localModel, database } from './config.ts';
+import { Dispatch } from './dispatch.ts';
+import { Ledger } from './ledger.ts';
+import { listener } from './http.ts';
+import { piExecutor } from './worker.ts';
+
+process.umask(0o077);
+const cfg = config();
+const ledger = new Ledger(database);
+const dispatch = new Dispatch(ledger, piExecutor(localModel(cfg.model)));
+const server = listener(dispatch, cfg.clients, cfg.publicHost);
+server.listen(cfg.port, '127.0.0.1', () => {
+  ledger.recover();
+  console.log('Dispatch ready');
+});
+let closing = false;
+async function stop() {
+  if (closing) return;
+  closing = true;
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+  await dispatch.stop();
+  ledger.close();
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

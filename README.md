@@ -1,0 +1,65 @@
+# Chirality Dispatch
+
+Dispatch lets a T3 Code agent assign a fixed, synthetic engineering register check to a
+fresh local Pi worker on a Mac. The worker uses oMLX. The caller can disconnect and
+retrieve the verified counts later. This is a Phase 0 and 1 proof, limited to one
+read-only assignment at a time.
+
+[Contract and acceptance cases](docs/contract.md) · [Qualification record](docs/qualification.md) · [Operations](docs/operations.md)
+
+## Try it in T3 Code
+
+In the Dispatch project, ask an agent with the chirality-dispatch MCP tools to do the following.
+
+> Submit a new demo-01 register check in lookup mode with a unique client_request_id.
+> Remember the returned job_id. Use get_job to retrieve the verified result and evidence_id.
+
+The three tools each accept one JSON object.
+
+| Tool | Input | Behaviour |
+| --- | --- | --- |
+| `submit_job` | `{"client_request_id":"proof-20261231-001","packet":"demo-01","mode":"lookup"}` | Returns a job ID immediately. Replace the request ID for new work. Reuse it after a lost reply. |
+| `get_job` | `{"job_id":"<returned UUID>"}` | Reads the same record from any connection with the same client and project credentials. |
+| `cancel_job` | `{"job_id":"<returned UUID>"}` | Requests withdrawal. Check get_job for the outcome. |
+
+`inline` supplies the four synthetic records directly and disables all tools.
+`lookup` requires one call to `lookup_register`, which reads the same records
+from memory and takes no arguments. No user-provided prompt, path or model enters Pi.
+A completed check should report one missing basis and two revision conflicts.
+
+A busy response reserves nothing. A conflict means a previously accepted request ID was
+used for different work. Check an unavailable or timed-out submission by repeating the
+same request. An unknown outcome requires local reconciliation. Completion is retrieved
+by the caller. There is no native T3 child thread, completion notification or automatic
+engineering approval.
+
+## Run the tests
+
+Use Node 24.18 or newer on macOS or Linux. Node executes the TypeScript source directly.
+The tests use real Pi 1.12.0 with a loopback model fixture. They require no API account.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm test
+DISPATCH_SLOW_PROOF=1 node --test test/pi.test.ts
+```
+
+The optional final command exercises a model response delayed by 61 seconds.
+See [operations](docs/operations.md) for the live checks.
+
+## Design
+
+The project-scoped [T3 transport](scripts/t3.ts) reads a private local token file
+and carries MCP messages over HTTPS. The [listener](src/http.ts) authenticates each
+request. The [ledger](src/ledger.ts) stores the accepted input before dispatch,
+records results and holds one SQLite reservation across all clients.
+[Dispatch](src/dispatch.ts) owns the assignment lifetime independently of HTTP.
+A separate [process group](src/worker.ts) runs [Pi RPC](src/pi-runner.ts) with
+a fresh home. A small [extension](src/lookup.ts) fixes the role and tool surface.
+[Verification](src/register.ts) checks the exact record IDs before exposing counts.
+
+Only trusted synthetic inputs are in scope. A restricted tool list and a clean environment
+do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
+Keep real project data, writes, steering, additional profiles and multiple workers outside
+this proof.
