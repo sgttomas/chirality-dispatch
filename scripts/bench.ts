@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { config, database, localModel, stateDir } from '../src/config.ts';
 import { inspect } from '../src/activity.ts';
-import { capacity } from '../src/admission.ts';
+import { capacity } from '../src/capacity/index.ts';
 import { Dispatch } from '../src/dispatch.ts';
 import { Ledger } from '../src/ledger.ts';
 import { idle, piExecutor } from '../src/worker.ts';

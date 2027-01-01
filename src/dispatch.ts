@@ -1,4 +1,4 @@
-import type { Priority } from './admission.ts';
+import type { Priority } from './capacity/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Ledger, type Outcome, type View } from './ledger.ts';
 import type { Order } from './register.ts';

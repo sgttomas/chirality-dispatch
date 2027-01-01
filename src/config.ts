@@ -1,4 +1,4 @@
-import { capacity } from './admission.ts';
+import { capacity } from './capacity/index.ts';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { lstatSync, readFileSync } from 'node:fs';

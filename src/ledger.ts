@@ -1,4 +1,7 @@
-import { Admission, type Capacity, type Priority } from './admission.ts';
+import { Admission } from './admission.ts';
+import type { Capacity, Priority } from './capacity/index.ts';
+import { Tasks, type TaskReceipt } from './journal/tasks.ts';
+import type { ProjectPolicy, TaskInput } from './brief/index.ts';
 import {
   checkTurn,
   publicCounts,
@@ -60,6 +63,7 @@ type Row = {
 export class Ledger {
   private db: DatabaseSync;
   private admission: Admission;
+  private tasks: Tasks;
   constructor(path: string, limit?: Capacity) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
@@ -78,10 +82,23 @@ export class Ledger {
     at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL, detail TEXT);
   `);
     this.admission = new Admission(this.db);
+    this.tasks = new Tasks(this.db, this.admission);
     if (limit) this.configure(limit);
   }
-  configure(limit: Capacity) {
-    this.transaction(() => this.admission.configure(limit));
+  submitTask(scope: string, key: string, input: TaskInput, policy: ProjectPolicy, predecessor?: string) {
+    return this.transaction(() => this.tasks.submit(scope, key, input, policy, predecessor));
+  }
+  taskBinding(scope: string, id: string) {
+    return this.tasks.binding(scope, id);
+  }
+  readTask(scope: string, id: string) {
+    return this.tasks.read(scope, id);
+  }
+  configure(limit: Capacity, model?: string) {
+    this.transaction(() => this.admission.configure(limit, model));
+  }
+  ceiling() {
+    return this.admission.ceiling();
   }
   throttle(max: number) {
     this.admission.throttle(max);
@@ -351,7 +368,7 @@ export class Ledger {
   }
   read(scope: string, id: string): View {
     const row = this.find(id);
-    return row?.scope === scope ? this.view(row) : { status: 'not_found' };
+    return row?.scope === scope && !this.tasks.has(id) ? this.view(row) : { status: 'not_found' };
   }
   start(id: string): boolean {
     return this.transaction(() => {
@@ -364,6 +381,22 @@ export class Ledger {
       return true;
     });
   }
+  private withdraw(row: Row, reason: string) {
+    const { id } = row;
+    if (row.status === 'queued') this.dropQueued(id, reason);
+    if (row.status === 'accepted' || row.status === 'running' || row.status === 'waiting') {
+      this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
+      this.event(id, 'draining', reason);
+    }
+  }
+  cancelTask(scope: string, id: string, reason = 'cancel_requested'): TaskReceipt {
+    return this.transaction(() => {
+      const row = this.find(id);
+      if (row?.scope !== scope || !this.tasks.has(id)) return { status: 'not_found' };
+      this.withdraw(row, reason);
+      return this.tasks.read(scope, id);
+    });
+  }
   cancel(
     scope: string,
     id: string,
@@ -371,12 +404,8 @@ export class Ledger {
   ): View {
     return this.transaction(() => {
       const row = this.find(id);
-      if (row?.scope !== scope) return { status: 'not_found' };
-      if (row.status === 'queued') this.dropQueued(id, reason);
-      if (row.status === 'accepted' || row.status === 'running' || row.status === 'waiting') {
-        this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
-        this.event(id, 'draining', reason);
-      }
+      if (row?.scope !== scope || this.tasks.has(id)) return { status: 'not_found' };
+      this.withdraw(row, reason);
       return this.view(this.find(id)!);
     });
   }
