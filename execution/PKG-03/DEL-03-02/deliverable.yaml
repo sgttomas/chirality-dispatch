@@ -1,0 +1,27 @@
+id: DEL-03-02
+name: Thread reading
+needs:
+  - from: DEL-01-02
+    condition: "IF-33 distinguishes a matching session from a known expiry or inconclusive lookup without starting a turn."
+    when: "Before reporting session availability"
+  - from: DEL-01-03
+    condition: "Extend the first scoped answer and small status view without exposing proof records or using a new source of history."
+    when: "Before extending MOD-10"
+  - from: DEL-01-03
+    condition: "Add discovery and read positions to the scoped TASK catalogue without changing proof discovery or crossing routes."
+    when: "Before extending MOD-12"
+  - from: DEL-01-04
+    condition: "Preserve the reconnecting caller’s positions and stable identity across long transfers and simultaneous readers."
+    when: "Before extending MOD-13"
+  - from: DEL-03-01
+    condition: "The journal preserves every event, sequence, source and full text with completion status across disconnect and restart."
+    when: "Before paging history"
+  - from: external:history-horizons
+    condition: "Owner and operator agree how far back callers can find and read history and resume sessions separately. Fixture expiry is sufficient only for the missing-history case."
+    when: "Before making retention claims under Q2"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"

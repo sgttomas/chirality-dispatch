@@ -1,0 +1,12 @@
+id: DEL-01-01
+name: Owner choices
+needs:
+  - from: external:owner-project-policy
+    condition: "Explicit defaults for each omitted field and the permitted combinations distinguish missing from forbidden choices. Use synthetic tables until the owner settles Q1 controls."
+    when: "When binding a new assignment"
+  - from: external:local-support
+    condition: "An identified local capability set supports the selected combination or provides a refusal reason independently of owner permission."
+    when: "Before resolving a pair"
+  - from: external:project-brief
+    condition: "Supply the intended workspace, tools, TASK rules and any selected method with version, eligibility and resources. Preserve omissions and limits."
+    when: "For brief resolution"

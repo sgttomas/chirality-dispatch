@@ -1,0 +1,24 @@
+id: DEL-06-02
+name: Evidence and reconciliation
+needs:
+  - from: DEL-01-02
+    condition: "A non-prompting scoped lookup distinguishes uncertain discovery and expiry without losing a historical answer."
+    when: "When diagnosing an unreadable session"
+  - from: DEL-01-03
+    condition: "Use the compatible service configuration and state selection for the intended project. Keep the operator channel local."
+    when: "When invoking local commands"
+  - from: DEL-02-05
+    condition: "Independent tool identities and receipts preserve applied, absent and unknown outcomes and evidence of admission separately from job state."
+    when: "Before resolving a hold"
+  - from: DEL-04-02
+    condition: "The journal retains scoped predecessor and successor identities through reopen, including a session which can no longer be continued."
+    when: "Before extending MOD-06"
+  - from: DEL-06-01
+    condition: "The independent expected sets, narrowed categories and prior-format records cover both a database without turns and paired session copies."
+    when: "Before rechecking earlier evidence"
+  - from: DEL-02-03
+    condition: "Worker exit and drainage evidence must cover unaccounted requests even with active peers. A missing receipt is insufficient."
+    when: "When confirming local release"
+  - from: doc:docs/operations.md#inspect-and-reconcile-on-the-mac
+    condition: "Check the command and historical reader contract including the limits of simulated marker absence."
+    when: "For local evidence and release"

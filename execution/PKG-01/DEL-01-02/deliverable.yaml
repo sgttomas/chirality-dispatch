@@ -1,0 +1,18 @@
+id: DEL-01-02
+name: Independent worker
+needs:
+  - from: DEL-01-01
+    condition: "IF-05 supplies the authorized effective pair and isolated instructions with explicit project tools for the request and startup comparison."
+    when: "Before launch"
+  - from: external:stock-pi
+    condition: "Check RPC state, private model and settings interpretation including effective provider retries, compaction and session discovery for the selected Pi revision under IF-34 and IF-33."
+    when: "Before trusting launch and lookup"
+  - from: doc:test/pi.test.ts
+    condition: "Adapt the synthetic stream and captured requests to check settings, foreign context markers and final text using a disposable workspace."
+    when: "For P"
+  - from: doc:test/interactive.test.ts
+    condition: "Use an independently populated saved session to distinguish fresh launch, absent binding and wrong workspace without prompting."
+    when: "At the session check"
+  - from: external:pi-runtime
+    condition: "Use stock Pi at the selected lock and compatible model and settings schemas. Recheck actual session and event semantics on a pin change."
+    when: "Before relying on RPC or extension behaviour"

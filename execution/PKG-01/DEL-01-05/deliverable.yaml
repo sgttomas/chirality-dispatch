@@ -1,0 +1,21 @@
+id: DEL-01-05
+name: Working materials
+needs:
+  - from: DEL-01-02
+    condition: "An isolated worker can use an intended project read tool under the verified model and context without inheriting ambient instructions."
+    when: "Before using project materials"
+  - from: DEL-02-05
+    condition: "IF-30 supplies admission and distinct receipt handling for the affected operation. Q9 holds any unsupported outcome claim."
+    when: "Before relying on state-changing tools"
+  - from: DEL-04-01
+    condition: "An active question can receive a scoped reply with observable delivery before the worker continues the affected comparison."
+    when: "When a material is unavailable"
+  - from: DEL-04-02
+    condition: "Use the compatible saved-session binding and ordered prompt so adding tools or material references preserves the correct context."
+    when: "Before extending MOD-08"
+  - from: DEL-04-02
+    condition: "Extend the serialized successor transition without letting a missing source or answer create an unintended follow-up."
+    when: "Before extending MOD-11"
+  - from: external:project-method
+    condition: "Caller or project supplies a versioned TASK-eligible method, its resources, authorized workspace and synthetic revision pair. Use a rejected method and an independent passage as controls."
+    when: "For M"

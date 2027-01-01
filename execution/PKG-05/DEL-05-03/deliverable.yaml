@@ -1,0 +1,21 @@
+id: DEL-05-03
+name: Usage in T3
+needs:
+  - from: DEL-04-03
+    condition: "The read model separates progress, absent resource data and usage detail while keeping routine status small."
+    when: "Before extending MOD-10"
+  - from: DEL-04-03
+    condition: "Use scoped retrieval across reconnects to select the intended job and turn and keep queue time separate from inference."
+    when: "Before extending MOD-12"
+  - from: DEL-05-02
+    condition: "The complete attempt list, raw frame cases, expected values and explicit gaps supply per-request observations with units and availability."
+    when: "For U through T3"
+  - from: DEL-05-01
+    condition: "The worker emits the context change at the right turn without overwriting the ordered record."
+    when: "When showing compaction"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"

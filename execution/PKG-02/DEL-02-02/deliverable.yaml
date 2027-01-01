@@ -1,0 +1,15 @@
+id: DEL-02-02
+name: Durable claim
+needs:
+  - from: DEL-01-01
+    condition: "The resolved IF-05 result keeps the caller’s omission and override choices distinct from the effective model and effort held through promotion."
+    when: "Before committing new work"
+  - from: DEL-02-01
+    condition: "A capacity decision on the current facts identifies eligible work, busy or queue without displacement and without assigning a worker to queued work."
+    when: "At receipt and each promotion"
+  - from: DEL-06-01
+    condition: "Disposable earlier rows, matching packet and expected proof outcomes allow the migration and scoped retry comparisons."
+    when: "Before changing stored formats"
+  - from: doc:test/admission.test.ts
+    condition: "Use separate disposable connections, controlled competition, pressure, receipt and elapsed-time cases. Extend with independently counted effects and launches where the case requires them."
+    when: "For A"

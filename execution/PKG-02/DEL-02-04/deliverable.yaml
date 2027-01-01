@@ -1,0 +1,27 @@
+id: DEL-02-04
+name: Job execution
+needs:
+  - from: DEL-02-02
+    condition: "Recovered claims distinguish unsent, queued and possibly executed jobs. A promotion supplies original choices, one reservation and the authorized project identity."
+    when: "At execution and restart"
+  - from: DEL-02-03
+    condition: "The supervisor exposes exit and attributable drainage separately, including the unaccounted retry case. Hold an uncertain reservation despite a live peer or a late answer."
+    when: "Before start or release"
+  - from: DEL-02-03
+    condition: "IF-35 and IF-12 distinguish known levels from delayed or missing observations so refresh cannot delay expiry or displace active work."
+    when: "When applying pressure and deadlines"
+  - from: DEL-03-01
+    condition: "Use the complete ordered answer and terminal metadata through reopen to check transitions without losing partial results or typed events."
+    when: "Before extending MOD-06"
+  - from: DEL-02-01
+    condition: "The snapshot policy distinguishes compatible starts, project progress and refusal at both bounds."
+    when: "When selecting competing jobs"
+  - from: doc:test/admission.test.ts
+    condition: "Use separate disposable connections, controlled competition, pressure, receipt and elapsed-time cases. Extend with independently counted effects and launches where the case requires them."
+    when: "For A"
+  - from: doc:test/restart.test.ts
+    condition: "Reopen only synthetic state and compare against pre-interruption job and claim identities without replay."
+    when: "For A after restart"
+  - from: doc:test/withdrawal.test.ts
+    condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
+    when: "For A on withdrawal"
