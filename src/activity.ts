@@ -6,7 +6,7 @@ export type LocalModel = { model: string; baseUrl: string; apiKey: string };
 const count = z.number().int().nonnegative();
 const rows = z.array(z.object({ request_id: z.uuid().toLowerCase() }));
 const model = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   is_loading: z.boolean(),
   active_requests: count,
   waiting_requests: count,
@@ -65,17 +65,29 @@ export async function inspectMemory(local: LocalModel) {
 
 export async function inspect(local: LocalModel) {
   const result = await observations(local);
-  const matches = result?.models.filter((m) => m.id === local.model);
-  if (matches?.length !== 1) return;
-  const m = model.safeParse(matches[0]).data;
-  if (
-    !m ||
-    m.is_loading ||
-    m.prefilling.length + m.generating.length !== m.active_requests ||
-    m.waiting.length !== m.waiting_requests
-  )
-    return;
-  const ids = new Set([...m.prefilling, ...m.generating, ...m.waiting].map((x) => x.request_id));
-  if (ids.size !== m.active_requests + m.waiting_requests) return;
-  return { ids, memory: result?.memory_pressure, generating: m.generating.length };
+  if (!result) return;
+  const models = new Set<string>();
+  const allIds = new Set<string>();
+  let selected: { ids: Set<string>; generating: number } | undefined;
+  for (const raw of result.models) {
+    const m = model.safeParse(raw).data;
+    if (
+      !m ||
+      models.has(m.id) ||
+      m.is_loading ||
+      m.prefilling.length + m.generating.length !== m.active_requests ||
+      m.waiting.length !== m.waiting_requests
+    )
+      return;
+    models.add(m.id);
+    const requests = [...m.prefilling, ...m.generating, ...m.waiting];
+    for (const { request_id } of requests) {
+      if (allIds.has(request_id)) return;
+      allIds.add(request_id);
+    }
+    if (m.id === local.model)
+      selected = { ids: new Set(requests.map((r) => r.request_id)), generating: m.generating.length };
+  }
+  // Witness a cancellation on its assigned model, but exclude a receipt across every model.
+  if (selected) return { ...selected, allIds, memory: result.memory_pressure };
 }

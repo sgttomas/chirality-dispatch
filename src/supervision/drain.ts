@@ -30,9 +30,14 @@ export async function drain(
     if (!groupAlive(pid)) {
       const state = scoped ? await inspect(local) : undefined;
       if (state && ids) {
-        if (ids.some((id) => state.ids.has(id))) confirmed = 0;
+        if (ids.some((id) => state.allIds.has(id))) confirmed = 0;
         else if (++confirmed === 2)
-          return { clean: true, groupExited: true, proof: 'requests' as const, peers: state.ids.size };
+          return {
+            clean: true,
+            groupExited: true,
+            proof: 'requests' as const,
+            peers: state.allIds.size,
+          };
       } else {
         confirmed = 0;
         if (await idle(local))

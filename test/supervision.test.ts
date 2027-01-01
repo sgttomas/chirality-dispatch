@@ -181,6 +181,53 @@ test('drain requires group exit, complete launch evidence and consecutive exclus
   assert.equal((await drain(local, pid, { ...evidence, ids: undefined }, 2000)).proof, 'idle');
 });
 
+test('a peer on the selected model cannot hide a worker receipt under another model', async (t) => {
+  const id = randomUUID(),
+    peer = randomUUID(),
+    other = randomUUID();
+  const elsewhere = (ids: string[], phase = 'generating') => ({ ...activity(ids, phase), id: 'other' });
+  const clear = [activity([peer]), elsewhere([other])];
+  let models: unknown[] = clear;
+  let observations = 0;
+  let transition = false;
+  let active = 2;
+  const local = await serve(t, (req, res) => {
+    if (req.url === '/api/status') return status(res, active);
+    observations++;
+    reply(res, transition && observations !== 2 ? clear : models);
+  });
+  const child = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+  await once(child, 'close');
+  const pid = child.pid!;
+  const evidence = { ids: [id], retriesDisabled: true, cancelled: false, witnessed: new Set<string>() };
+  for (const phase of ['generating', 'waiting', 'prefilling']) {
+    models = [activity([peer]), elsewhere([id.toUpperCase()], phase)];
+    assert.equal((await drain(local, pid, evidence, 250)).clean, false, phase);
+    assert.equal((await inspect(local))?.ids.has(id), false);
+  }
+  for (const invalid of [
+    [activity([peer]), elsewhere([peer.toUpperCase()])],
+    [activity([peer]), elsewhere([]), elsewhere([])],
+    [activity([peer]), { id: 'other' }],
+    [activity([peer]), { ...elsewhere([]), active_requests: 1 }],
+    [activity([peer]), { ...elsewhere([]), is_loading: true }],
+  ]) {
+    models = invalid;
+    assert.equal(await inspect(local), undefined);
+    assert.equal((await drain(local, pid, evidence, 250)).clean, false);
+  }
+  models = [elsewhere([id]), activity([peer])];
+  transition = true;
+  observations = 0;
+  const released = await drain(local, pid, evidence, 2000);
+  assert.equal(observations, 4);
+  assert.deepEqual(released, { clean: true, groupExited: true, proof: 'requests', peers: 2 });
+  transition = false;
+  models = [activity([]), { id: 'other' }];
+  active = 0;
+  assert.equal((await drain(local, pid, evidence, 1000)).proof, 'idle');
+});
+
 function assignment(local: LocalModel, workspace: string): TaskLaunch {
   return {
     ...local,
@@ -243,10 +290,22 @@ test(
     let lost: string | undefined;
     let pending: ServerResponse | undefined;
     let failFirst = true;
+    let afterExit = false,
+      postExitSamples = 0;
     const local = await serve(t, async (req, res) => {
       const running = [...(pending ? [peer] : []), ...(lost ? [lost] : [])];
+      if (afterExit && postExitSamples < 2) {
+        if (req.url === '/api/status') return status(res, 2);
+        if (req.url === '/admin/api/activity') {
+          postExitSamples++;
+          return reply(res, [activity(running), { ...activity([attempts[0]!]), id: 'other' }]);
+        }
+      }
       if (req.url === '/api/status') return status(res, running.length);
-      if (req.url === '/admin/api/activity') return reply(res, [activity(running)]);
+      if (req.url === '/admin/api/activity') {
+        if (afterExit) postExitSamples++;
+        return reply(res, [activity(running)]);
+      }
       let body = '';
       for await (const chunk of req) body += chunk;
       if (JSON.parse(body).user === 'peer') {
@@ -328,6 +387,8 @@ test(
       (kind, detail) => {
         if (kind === 'event') events.push(detail as TaskEvent);
         if (kind === 'launch') launched = (detail as { pid: number }).pid;
+        if (kind === 'worker_exit') afterExit = true;
+        if (kind === 'cleanup') assert.equal(postExitSamples, 4);
       },
     );
     assert.ok(launched > 1);
