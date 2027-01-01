@@ -1,0 +1,305 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test, type TestContext } from 'node:test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { z } from 'zod';
+import type { ProjectPolicy } from '../src/brief/index.ts';
+import { Dispatch } from '../src/dispatch.ts';
+import { hash, listener } from '../src/http.ts';
+import { Ledger } from '../src/ledger.ts';
+import type { ExecuteTask } from '../src/worker.ts';
+import { proofTools } from './legacy.ts';
+
+const pair = { model: 'first', effort: 'low' } as const;
+const policy: ProjectPolicy = {
+  workspace: '/synthetic',
+  duties: 'Return the comparison.',
+  rules: 'Read only.',
+  tools: [],
+  defaults: pair,
+  permitted: [pair],
+  supported: [pair],
+};
+const taskRoute = '/task/v1/mcp';
+const taskTools = ['cancel_task', 'start_task', 'task_result', 'task_status'];
+
+async function fixture(t: TestContext, execute: ExecuteTask) {
+  const root = mkdtempSync(join(tmpdir(), 'task-service-'));
+  const path = join(root, 'dispatch.sqlite');
+  const ledger = new Ledger(path);
+  ledger.configure({ workers: 2, queue: 0 }, pair.model);
+  const observer = new DatabaseSync(path, { readOnly: true });
+  const snapshot = (id: string) => ({
+    version: observer.prepare('PRAGMA data_version').get(),
+    history: ledger.taskHistory(JSON.stringify(['caller', 'project']), id),
+  });
+  const tokens = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const clients = tokens.map((token, i) => ({
+    client: i === 1 ? 'other' : 'caller',
+    project: i === 2 ? 'other' : i === 3 ? 'legacy' : 'project',
+    sha256: hash(token),
+    task: i === 3 ? undefined : { version: 1 as const, ...policy },
+  }));
+  const launches: string[] = [];
+  const dispatch = new Dispatch(
+    ledger,
+    async (_, signal, record) => {
+      launches.push('proof');
+      record('question');
+      await once(signal, 'abort');
+      return { clean: true };
+    },
+    300_000,
+    1500,
+    {
+      execute: (...args) => {
+        launches.push(args[0].job);
+        return execute(...args);
+      },
+      policy: (scope) =>
+        clients.some((c) => c.task && JSON.stringify([c.client, c.project]) === scope)
+          ? policy
+          : undefined,
+    },
+  );
+  const server = listener(dispatch, clients);
+  const connections: Client[] = [];
+  t.after(async () => {
+    await Promise.all(connections.map((c) => c.close()));
+    await dispatch.stop();
+    server.closeAllConnections();
+    server.close();
+    observer.close();
+    ledger.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const base = 'http://127.0.0.1:' + address.port;
+  async function open(index: number, route = taskRoute) {
+    const client = new Client({ name: 'task-test', version: '1' });
+    connections.push(client);
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(base + route), {
+        requestInit: { headers: { authorization: 'Bearer ' + tokens[index] }, redirect: 'error' },
+      }),
+    );
+    const tools = (await client.listTools()).tools.map((tool) => tool.name).sort();
+    assert.deepEqual(tools, route === taskRoute ? taskTools : proofTools);
+    const raw = (name: string, args: Record<string, unknown>) =>
+      client.callTool({ name, arguments: args });
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await raw(name, args);
+      assert.ok(!result.isError && result.structuredContent, name);
+      assert.deepEqual(result.content, [
+        { type: 'text', text: JSON.stringify(result.structuredContent) },
+      ]);
+      return z.looseObject({ status: z.string() }).parse(result.structuredContent);
+    };
+    return { call, raw, close: () => client.close() };
+  }
+  return { open, base, snapshot, launches, tokens };
+}
+
+test(
+  'the connection and operation catalogue isolate every TASK and proof command',
+  { timeout: 15000 },
+  async (t) => {
+    const { open, base, snapshot, launches, tokens } = await fixture(t, async (_, signal) => {
+      await once(signal, 'abort');
+      return { clean: true, stop: 'aborted' };
+    });
+    const client_request_id = randomUUID();
+    const start = { client_request_id, brief: 'Read the timing condition.' };
+    const proofStart = { client_request_id, packet: 'demo-01', mode: 'review' };
+    const a = await open(0);
+    const proof = await open(0, '/mcp');
+    const task = await a.call('start_task', start);
+    const exercise = await proof.call('submit_job', proofStart);
+    assert.equal(task.status, 'accepted');
+    assert.equal(exercise.status, 'accepted');
+    assert.ok(typeof task.job_id === 'string' && exercise.job_id && task.job_id !== exercise.job_id);
+    const taskId = { job_id: task.job_id };
+    const proofId = { job_id: exercise.job_id };
+    await a.close();
+    const shared = await open(0);
+    const running = await shared.call('start_task', start);
+    assert.equal(running.status, 'running');
+    assert.equal(running.thread_id, task.thread_id);
+    assert.equal(running.job_id, task.job_id);
+    assert.deepEqual(await shared.call('task_status', taskId), running);
+    assert.equal((await shared.call('task_result', taskId)).job_id, task.job_id);
+    assert.equal((await proof.call('submit_job', proofStart)).job_id, exercise.job_id);
+    const before = snapshot(task.job_id);
+    assert.deepEqual(await shared.call('task_status', { request: start }), running);
+    assert.deepEqual(await shared.call('task_status', { request: { ...start, queue: false } }), {
+      status: 'conflict',
+    });
+    assert.deepEqual(
+      await shared.call('task_status', { request: { ...start, client_request_id: randomUUID() } }),
+      { status: 'not_found' },
+    );
+    assert.equal((await shared.raw('task_status', { ...taskId, request: start })).isError, true);
+    assert.equal((await shared.raw('task_status', {})).isError, true);
+    const taskCalls = (id: Record<string, unknown>) => ({
+      task_status: id,
+      task_result: id,
+      cancel_task: id,
+    });
+    const proofCalls = (id: Record<string, unknown>) => ({
+      get_job: id,
+      cancel_job: id,
+      steer_job: { ...id, focus: 'basis' },
+      answer_job: { ...id, selection: 'all_records' },
+      follow_up: { ...id, client_request_id: randomUUID(), action: 'recheck' },
+    });
+    for (const route of ['/mcp', taskRoute]) {
+      const calls =
+        route === taskRoute
+          ? { start_task: start, ...taskCalls(taskId) }
+          : { submit_job: proofStart, ...proofCalls(proofId) };
+      for (const token of [undefined, randomUUID(), ...(route === taskRoute ? [tokens[3]] : [])]) {
+        for (const [name, args] of Object.entries(calls)) {
+          const denied = await fetch(base + route, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+              ...(token ? { authorization: 'Bearer ' + token } : {}),
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: { name, arguments: args },
+            }),
+          });
+          assert.equal(denied.status, token === tokens[3] ? 403 : 401);
+          assert.equal(await denied.text(), '');
+        }
+      }
+    }
+    for (const index of [0, 1, 2]) {
+      const taskCaller = index === 0 ? shared : await open(index);
+      const proofCaller = index === 0 ? proof : await open(index, '/mcp');
+      if (index !== 0) {
+        assert.deepEqual(await taskCaller.call('task_status', { request: start }), {
+          status: 'not_found',
+        });
+        assert.deepEqual(await taskCaller.call('start_task', start), { status: 'busy' });
+        assert.deepEqual(await proofCaller.call('submit_job', proofStart), { status: 'busy' });
+      }
+      for (const id of index === 0 ? [proofId] : [taskId, proofId])
+        for (const [name, args] of Object.entries(taskCalls(id)))
+          assert.deepEqual(await taskCaller.call(name, args), { status: 'not_found' });
+      for (const id of index === 0 ? [taskId] : [taskId, proofId])
+        for (const [name, args] of Object.entries(proofCalls(id)))
+          assert.deepEqual(await proofCaller.call(name, args), { status: 'not_found' });
+    }
+    for (const [name, args] of Object.entries({
+      start_task: { ...start, project: 'other', client: 'other' },
+      task_status: { ...taskId, scope: 'foreign' },
+      cancel_task: { ...taskId, expected_turn: 2, instruction_id: randomUUID() },
+      task_result: { ...taskId, offset: -1 },
+    }))
+      assert.equal((await shared.raw(name, args)).isError, true);
+    await assert.rejects(
+      shared.raw('follow_up', { ...taskId, expected_turn: 1, brief: 'Revise.' }),
+      /not found/,
+    );
+    await assert.rejects(proof.raw('start_task', start), /not found/);
+    assert.deepEqual(snapshot(task.job_id), before);
+    assert.deepEqual(launches, [task.job_id, 'proof']);
+    assert.equal((await shared.call('cancel_task', taskId)).status, 'draining');
+    assert.equal((await shared.call('task_status', taskId)).status, 'cancelled');
+    assert.equal((await proof.call('get_job', proofId)).status, 'waiting');
+    assert.equal((await proof.call('steer_job', { ...proofId, focus: 'basis' })).focus, 'basis');
+    assert.equal(
+      (await proof.call('answer_job', { ...proofId, selection: 'all_records' })).status,
+      'running',
+    );
+    assert.equal((await proof.call('cancel_job', proofId)).status, 'draining');
+  },
+);
+
+test(
+  'ordinary status stays small and the default result preserves generation state and exact text',
+  { timeout: 15000 },
+  async (t) => {
+    const answer = 'X' + '🌎'.repeat(9000) + '\nSame submission only.  \n';
+    const { open, snapshot, launches } = await fixture(t, async (binding, _, record) => {
+      const { job, turn, thread, launch, brief } = binding;
+      const stop = brief.input.brief;
+      for (const [i, text] of [stop, answer].entries()) {
+        record('event', {
+          job,
+          turn,
+          thread,
+          launch,
+          sequence: i + 1,
+          kind: 'message',
+          origin: 'worker',
+          data: i === 0 ? { role: 'user', text } : { role: 'assistant', text, stop },
+        });
+      }
+      return { clean: true, answer, stop, failure: stop === 'aborted' ? 'worker_error' : undefined };
+    });
+    const who = await open(0);
+    const again = await open(0);
+    const other = await open(1);
+    for (const stop of ['stop', 'length', 'aborted']) {
+      const receipt = await who.call('start_task', { client_request_id: randomUUID(), brief: stop });
+      assert.ok(typeof receipt.job_id === 'string');
+      const id = { job_id: receipt.job_id };
+      const before = snapshot(id.job_id);
+      assert.deepEqual(
+        before.history.filter((event) => event.kind === 'message').map((event) => event.data),
+        [
+          { role: 'user', text: stop },
+          { role: 'assistant', text: answer, stop },
+        ],
+      );
+      const status = await again.call('task_status', id);
+      assert.equal(status.status, stop === 'stop' ? 'completed' : 'failed');
+      if (stop === 'length') assert.equal(status.reason, 'incomplete');
+      assert.equal('answer' in status, false);
+      assert.ok(JSON.stringify(status).length < 1024);
+      for (const caller of [who, again]) {
+        const result = await caller.call('task_result', id);
+        assert.equal(result.status, status.status);
+        assert.equal(result.origin, 'worker');
+        assert.equal(result.stop, stop);
+        assert.equal(result.complete, stop === 'stop');
+        assert.equal(result.answer, answer);
+      }
+      assert.deepEqual(await other.call('task_result', id), { status: 'not_found' });
+      for (const offset of [2, answer.length + 1]) {
+        assert.deepEqual(await again.call('task_result', { ...id, offset }), {
+          status: 'invalid_position',
+        });
+        assert.deepEqual(await other.call('task_result', { ...id, offset }), { status: 'not_found' });
+      }
+      let assembled = '';
+      do {
+        const page = await again.call('task_result', { ...id, offset: assembled.length });
+        assert.equal(page.offset, assembled.length);
+        assert.equal(page.total, answer.length);
+        assert.ok(typeof page.answer === 'string' && page.answer.length && page.answer.isWellFormed());
+        assembled += page.answer;
+        if (page.next === null) break;
+        assert.equal(page.next, assembled.length);
+        assert.ok(assembled.length < answer.length);
+      } while (true);
+      assert.equal(assembled, answer);
+      assert.deepEqual(snapshot(id.job_id), before);
+    }
+    assert.equal(launches.length, 3);
+  },
+);

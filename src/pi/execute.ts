@@ -1,0 +1,139 @@
+import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
+import { z } from 'zod';
+import { prepare, verify } from './startup.ts';
+import type { Observation, TaskLaunch, TaskEvent, TaskOutcome } from './protocol.ts';
+
+const attempt = z.object({
+  attempt: z.int().positive(),
+  phase: z.enum(['start', 'response']),
+  requestId: z.uuid().optional(),
+});
+const operation = z.object({
+  operation: z.string(),
+  name: z.literal('read'),
+  effect: z.literal('read'),
+});
+
+export function observe(e: JsonAgentSessionEvent): Observation | undefined {
+  if (e.type === 'entry_appended' && e.entry.type === 'custom') {
+    if (e.entry.customType === 'dispatch-attempt')
+      return { origin: 'provider', kind: 'attempt', data: attempt.parse(e.entry.data) };
+    if (e.entry.customType === 'dispatch-read')
+      return { origin: 'tool', kind: 'operation', data: operation.parse(e.entry.data) };
+  }
+  if (e.type === 'message_end' && (e.message.role === 'assistant' || e.message.role === 'user')) {
+    const { content } = e.message;
+    const text =
+      typeof content === 'string'
+        ? content
+        : content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
+    return e.message.role === 'user'
+      ? { origin: 'caller', kind: 'message', data: { role: 'user', text } }
+      : {
+          origin: 'worker',
+          kind: 'message',
+          data: {
+            role: 'assistant',
+            text,
+            stop: e.message.stopReason,
+            hasToolCall: e.message.content.some((block) => block.type === 'toolCall'),
+          },
+        };
+  }
+  if (e.type === 'tool_execution_start')
+    return {
+      origin: 'pi',
+      kind: 'tool_call',
+      data: { operation: e.toolCallId, name: e.toolName, args: e.args },
+    };
+  if (e.type === 'tool_execution_end')
+    return {
+      origin: 'tool',
+      kind: 'tool_result',
+      data: { operation: e.toolCallId, name: e.toolName, result: e.result, isError: e.isError },
+    };
+  if (e.type === 'compaction_start')
+    return { origin: 'pi', kind: 'compaction', data: { phase: 'start', reason: e.reason } };
+  if (e.type === 'compaction_end')
+    return {
+      origin: 'pi',
+      kind: 'compaction',
+      data: { phase: 'end', reason: e.reason, aborted: e.aborted },
+    };
+}
+
+export function assistantAnswer(message: Extract<Observation, { origin: 'worker' }>['data']) {
+  if (message.hasToolCall === false && ['stop', 'length', 'aborted', 'error'].includes(message.stop))
+    return message.text;
+}
+
+export function sequenceEvents(
+  { launch, thread, job, turn }: TaskLaunch,
+  receive: (event: TaskEvent) => void,
+) {
+  let sequence = 0;
+  return (event: Observation) => receive({ launch, thread, job, turn, sequence: ++sequence, ...event });
+}
+
+export async function execute(
+  config: TaskLaunch,
+  home: string,
+  signal: AbortSignal,
+  receive: (event: TaskEvent) => void,
+): Promise<TaskOutcome> {
+  const { brief } = config;
+  const emit = sequenceEvents(config, receive);
+  const result: TaskOutcome = {};
+  const client = prepare(config, home);
+  const settled = Promise.withResolvers<void>();
+  let prompting = false;
+  const abort = () => {
+    void client.abort().catch(() => settled.reject(Error('Abort unavailable')));
+  };
+  client.onEvent((e) => {
+    if (!prompting) return;
+    try {
+      const event = observe(e);
+      if (event) {
+        emit(event);
+        if (event.kind === 'message' && event.data.role === 'assistant') {
+          result.stop = event.data.stop;
+          result.answer = assistantAnswer(event.data);
+        }
+        if (event.kind === 'tool_call' && (!brief.tools.includes('read') || event.data.name !== 'read'))
+          result.failure = 'invalid_tool';
+      }
+      if (e.type === 'agent_settled') {
+        if (e.aborted) result.stop = 'aborted';
+        settled.resolve();
+      }
+    } catch {
+      settled.reject(Error('Invalid worker event'));
+    }
+  });
+  try {
+    await client.start();
+    emit(await verify(client, config));
+    if (signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
+    const { model, effort, queue, ...assignment } = brief.input;
+    prompting = true;
+    if ((await client.prompt(JSON.stringify(assignment))) !== 'started')
+      throw Error('Prompt not started');
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    await settled.promise;
+    if (signal.aborted) result.stop = 'aborted';
+    if (result.stop !== 'stop' && result.stop !== 'length') result.failure ??= 'worker_error';
+  } catch {
+    result.failure = prompting ? 'unconfirmed' : 'worker_error';
+  } finally {
+    signal.removeEventListener('abort', abort);
+    try {
+      await client.stop();
+    } catch {
+      result.failure = 'unconfirmed';
+    }
+  }
+  if (result.failure) emit({ origin: 'pi', kind: 'error', data: { reason: result.failure } });
+  return result;
+}

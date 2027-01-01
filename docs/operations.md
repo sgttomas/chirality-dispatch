@@ -82,7 +82,8 @@ between 1 and 4 and queue between 0 and 128. Keep one service per ledger.
 The scheduler samples macOS pressure and oMLX activity. At 90% of oMLX's soft
 memory limit, new admissions contract to a single slot. OS warning or critical
 pressure, non-OK oMLX pressure or reaching the soft limit pauses starts.
-Missing activity or stale telemetry limits admission to one. Existing work is
+In the current source, missing or stale readings limit admission to at most
+one and cannot raise a lower ceiling, including after restart. Existing work is
 allowed to drain. Repeated cleanup uncertainty, high latency, other large
 workloads or longer prompts warrant reducing the configured cap to one or two.
 A missing request ID may require waiting for global idle. Check held jobs before

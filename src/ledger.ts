@@ -1,4 +1,7 @@
-import { Admission, type Capacity, type Priority } from './admission.ts';
+import { Admission } from './admission.ts';
+import type { Capacity, Priority } from './capacity/index.ts';
+import { Tasks, type TaskEntry, type TaskReceipt } from './journal/tasks.ts';
+import type { ProjectPolicy, TaskInput } from './brief/index.ts';
 import {
   checkTurn,
   publicCounts,
@@ -17,6 +20,8 @@ import { role, records, assignment, type Order } from './register.ts';
 export type Outcome = {
   clean: boolean;
   answer?: string;
+  stop?: string;
+  refusal?: string;
   failure?: 'worker_error' | 'invalid_tool' | 'unconfirmed' | 'invalid_answer';
 };
 type Status =
@@ -25,6 +30,7 @@ type Status =
   | 'accepted'
   | 'running'
   | 'draining'
+  | 'cleaning'
   | 'completed'
   | 'verification_failed'
   | 'failed'
@@ -60,6 +66,7 @@ type Row = {
 export class Ledger {
   private db: DatabaseSync;
   private admission: Admission;
+  private tasks: Tasks;
   constructor(path: string, limit?: Capacity) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
@@ -78,13 +85,38 @@ export class Ledger {
     at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL, detail TEXT);
   `);
     this.admission = new Admission(this.db);
+    this.tasks = new Tasks(this.db, this.admission);
     if (limit) this.configure(limit);
   }
-  configure(limit: Capacity) {
-    this.transaction(() => this.admission.configure(limit));
+  submitTask(scope: string, key: string, input: TaskInput, policy: ProjectPolicy, predecessor?: string) {
+    return this.transaction(() => this.tasks.submit(scope, key, input, policy, predecessor));
   }
-  throttle(max: number) {
-    this.admission.throttle(max);
+  lookupTask(scope: string, key: string, input: TaskInput) {
+    return this.tasks.lookup(scope, key, input);
+  }
+  taskBinding(scope: string, id: string) {
+    return this.tasks.binding(scope, id);
+  }
+  appendTask(scope: string, event: TaskEntry) {
+    return this.tasks.append(scope, event);
+  }
+  taskHistory(scope: string, id: string) {
+    return this.tasks.history(scope, id);
+  }
+  taskResult(scope: string, id: string) {
+    return this.tasks.result(scope, id);
+  }
+  readTask(scope: string, id: string) {
+    return this.tasks.read(scope, id);
+  }
+  configure(limit: Capacity, model?: string) {
+    this.transaction(() => this.admission.configure(limit, model));
+  }
+  ceiling() {
+    return this.admission.ceiling();
+  }
+  throttle(max: number, until?: number) {
+    this.admission.throttle(max, until);
   }
   claim() {
     return this.transaction(() => this.reserve());
@@ -125,6 +157,21 @@ export class Ledger {
   }
   private find(id: string) {
     return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as Row | undefined;
+  }
+  admittedAt(id: string) {
+    const ticket = this.db.prepare('SELECT admitted FROM tickets WHERE job=?').get(id);
+    if (ticket?.admitted == null) throw Error('No admission');
+    return Number(ticket.admitted);
+  }
+  canResume(unsent: number) {
+    const { workers, held } = this.db
+      .prepare('SELECT workers,(SELECT COUNT(*) FROM jobs WHERE held=1) AS held FROM limits')
+      .get()!;
+    return Number(held) - unsent < Math.min(this.ceiling(), Number(workers));
+  }
+  proofModelMatches(id: string) {
+    const row = this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id);
+    return !row || row.model === this.admission.proofModel();
   }
   order(id: string): Order {
     const row = this.db.prepare('SELECT input FROM jobs WHERE id=?').get(id)!;
@@ -351,7 +398,7 @@ export class Ledger {
   }
   read(scope: string, id: string): View {
     const row = this.find(id);
-    return row?.scope === scope ? this.view(row) : { status: 'not_found' };
+    return row?.scope === scope && !this.tasks.has(id) ? this.view(row) : { status: 'not_found' };
   }
   start(id: string): boolean {
     return this.transaction(() => {
@@ -364,6 +411,27 @@ export class Ledger {
       return true;
     });
   }
+  private withdraw(row: Row, reason: string) {
+    const { id } = row;
+    if (row.status === 'queued') this.dropQueued(id, reason);
+    if (
+      row.status === 'accepted' ||
+      row.status === 'running' ||
+      row.status === 'waiting' ||
+      row.status === 'cleaning'
+    ) {
+      this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
+      this.event(id, 'draining', reason);
+    }
+  }
+  cancelTask(scope: string, id: string, reason = 'cancel_requested'): TaskReceipt {
+    return this.transaction(() => {
+      const row = this.find(id);
+      if (row?.scope !== scope || !this.tasks.has(id)) return { status: 'not_found' };
+      this.withdraw(row, reason);
+      return this.tasks.read(scope, id);
+    });
+  }
   cancel(
     scope: string,
     id: string,
@@ -371,13 +439,26 @@ export class Ledger {
   ): View {
     return this.transaction(() => {
       const row = this.find(id);
-      if (row?.scope !== scope) return { status: 'not_found' };
-      if (row.status === 'queued') this.dropQueued(id, reason);
-      if (row.status === 'accepted' || row.status === 'running' || row.status === 'waiting') {
-        this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
-        this.event(id, 'draining', reason);
-      }
+      if (row?.scope !== scope || this.tasks.has(id)) return { status: 'not_found' };
+      this.withdraw(row, reason);
       return this.view(this.find(id)!);
+    });
+  }
+  taskExited(scope: string, id: string, result: Pick<Outcome, 'answer' | 'stop'>) {
+    this.transaction(() => {
+      const row = this.find(id);
+      if (
+        row?.scope !== scope ||
+        !row.held ||
+        !this.tasks.has(id) ||
+        !['running', 'draining'].includes(row.status)
+      )
+        throw Error('Unexpected worker exit');
+      const provisional = this.tasks.resolveResult(id, result, false);
+      if (provisional) this.tasks.saveResult(id, provisional);
+      if (row.status === 'running')
+        this.db.prepare("UPDATE jobs SET status='cleaning' WHERE id=?").run(id);
+      this.event(id, 'worker_exit', { stop: result.stop });
     });
   }
   finish(id: string, result: Outcome, handoff = true): string | undefined {
@@ -389,6 +470,10 @@ export class Ledger {
         t.effect = 'unknown';
         this.save(id, t);
       }
+      const isTask = this.tasks.has(id);
+      const taskResult = isTask
+        ? this.tasks.resolveResult(id, result, !result.failure && !result.refusal)
+        : undefined;
       let state: Status,
         reason: string | null = null,
         findings = null;
@@ -398,6 +483,9 @@ export class Ledger {
       } else if (row.status === 'draining') {
         state = row.reason === 'cancel_requested' ? 'cancelled' : 'failed';
         reason = row.reason;
+      } else if (isTask) {
+        state = taskResult?.complete ? 'completed' : 'failed';
+        if (!taskResult?.complete) reason = result.refusal ?? result.failure ?? 'incomplete';
       } else if (t?.effect === 'unknown') {
         state = 'unknown';
         reason = 'receipt_missing';
@@ -420,13 +508,14 @@ export class Ledger {
         state = findings ? 'completed' : 'verification_failed';
         if (!findings) reason = 'invalid_answer';
       }
+      if (taskResult) this.tasks.saveResult(id, { ...taskResult, complete: state === 'completed' });
       this.db
         .prepare('UPDATE jobs SET status=?,held=?,reason=?,answer=?,findings=? WHERE id=?')
         .run(
           state,
           Number(state === 'unknown' || t?.effect === 'unknown'),
           reason,
-          result.answer?.slice(0, 8192) ?? null,
+          isTask ? null : (result.answer ?? null),
           findings ? JSON.stringify(findings) : null,
           id,
         );
@@ -444,14 +533,25 @@ export class Ledger {
     });
   }
   // Only called by the sole listening service after it owns its listening socket.
-  recover(authorized?: Set<string>) {
-    this.transaction(() => {
+  recover(authorized?: Set<string>, taskScopes = authorized) {
+    return this.transaction(() => {
+      const unsent: { scope: string; id: string }[] = [];
       for (const row of this.db
         .prepare(
-          "SELECT id FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining')",
+          "SELECT id,scope,status FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining','cleaning')",
         )
         .all()) {
         const id = String(row.id);
+        if (row.status === 'accepted' && this.tasks.has(id)) {
+          if (taskScopes && !taskScopes.has(String(row.scope))) {
+            this.db
+              .prepare("UPDATE jobs SET status='failed',held=0,reason='access_removed' WHERE id=?")
+              .run(id);
+            this.admission.end(id);
+            this.event(id, 'failed', 'access_removed');
+          } else unsent.push({ id, scope: String(row.scope) });
+          continue;
+        }
         this.db
           .prepare("UPDATE jobs SET status='unknown',reason='reconcile_locally' WHERE id=?")
           .run(id);
@@ -462,9 +562,11 @@ export class Ledger {
         this.event(id, 'restart_unconfirmed');
       }
       for (const row of this.db.prepare("SELECT id,scope FROM jobs WHERE status='queued'").all()) {
-        if (authorized && !authorized.has(String(row.scope)))
+        const permitted = this.tasks.has(String(row.id)) ? taskScopes : authorized;
+        if (permitted && !permitted.has(String(row.scope)))
           this.dropQueued(String(row.id), 'access_removed');
       }
+      return unsent;
     });
   }
   reconcile(id: string) {

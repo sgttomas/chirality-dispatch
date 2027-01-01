@@ -1,0 +1,252 @@
+import { randomUUID, createHash } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { z } from 'zod';
+import {
+  resolveBrief,
+  taskInput,
+  type ProjectPolicy,
+  type ResolvedBrief,
+  type TaskInput,
+} from '../brief/index.ts';
+import type { Admission } from '../admission.ts';
+
+const terminalStop = z.enum(['stop', 'length', 'aborted', 'error']);
+const terminalMessage = z.object({
+  kind: z.literal('message'),
+  origin: z.literal('worker'),
+  data: z.object({
+    role: z.literal('assistant'),
+    text: z.string(),
+    stop: terminalStop,
+    hasToolCall: z.literal(false).optional(),
+  }),
+});
+
+function requestIdentity(key: string, input: TaskInput, predecessor?: string) {
+  // The colon is outside the proof key alphabet, preserving its unique index and old rows.
+  const requestKey = 'task:' + key;
+  const digest = createHash('sha256').update(JSON.stringify({ input, predecessor })).digest('hex');
+  return { requestKey, digest };
+}
+
+export type TaskReceipt = {
+  status: string;
+  job_id?: string;
+  thread_id?: string;
+  model?: string;
+  effort?: string;
+  reason?: string;
+};
+export type Binding = {
+  thread: string;
+  job: string;
+  turn: number;
+  launch: string;
+  brief: ResolvedBrief;
+};
+export class Tasks {
+  private db: DatabaseSync;
+  private admission: Admission;
+  constructor(db: DatabaseSync, admission: Admission) {
+    this.db = db;
+    this.admission = admission;
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS task_jobs(
+      job TEXT PRIMARY KEY REFERENCES jobs(id), version INTEGER NOT NULL CHECK(version=1),
+      thread TEXT NOT NULL, turn INTEGER NOT NULL, launch TEXT UNIQUE NOT NULL,
+      effort TEXT NOT NULL, predecessor TEXT, result TEXT, UNIQUE(thread,turn));
+    CREATE TABLE IF NOT EXISTS task_events(
+      job TEXT REFERENCES task_jobs(job), sequence INTEGER NOT NULL, entry TEXT NOT NULL,
+      PRIMARY KEY(job,sequence));
+    `);
+  }
+  has(id: string) {
+    return !!this.db.prepare('SELECT 1 FROM task_jobs WHERE job=?').get(id);
+  }
+  binding(scope: string, id: string): Binding | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT t.thread,t.turn,t.launch,t.job,j.input
+      FROM task_jobs t JOIN jobs j ON j.id=t.job WHERE j.scope=? AND j.id=? AND t.version=1`,
+      )
+      .get(scope, id);
+    if (!row) return;
+    return {
+      job: id,
+      thread: String(row.thread),
+      turn: Number(row.turn),
+      launch: String(row.launch),
+      brief: JSON.parse(String(row.input)).brief,
+    };
+  }
+  read(scope: string, id: string): TaskReceipt {
+    const row = this.db
+      .prepare(
+        `SELECT j.status,j.reason,t.thread,t.effort,m.model
+      FROM jobs j JOIN task_jobs t ON t.job=j.id JOIN job_models m ON m.job=j.id
+      WHERE j.scope=? AND j.id=? AND t.version=1`,
+      )
+      .get(scope, id);
+    if (!row) return { status: 'not_found' };
+    return {
+      status: String(row.status),
+      job_id: id,
+      thread_id: String(row.thread),
+      model: String(row.model),
+      effort: String(row.effort),
+      ...(row.reason ? { reason: String(row.reason) } : {}),
+    };
+  }
+  append(scope: string, event: TaskEntry) {
+    const { thread, job, turn, launch, sequence } = event;
+    const row = this.db
+      .prepare(
+        `INSERT INTO task_events(job,sequence,entry)
+      SELECT t.job,?,? FROM task_jobs t JOIN jobs j ON j.id=t.job
+      WHERE j.scope=? AND t.job=? AND t.thread=? AND t.turn=? AND t.launch=?
+      AND j.status IN ('running','draining') AND j.held=1
+      AND ?=1+COALESCE((SELECT MAX(sequence) FROM task_events WHERE job=t.job),0)`,
+      )
+      .run(sequence, JSON.stringify(event), scope, job, thread, turn, launch, sequence);
+    return row.changes === 1;
+  }
+  history(scope: string, id: string): TaskEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT e.entry FROM task_events e JOIN jobs j ON j.id=e.job
+      JOIN task_jobs t ON t.job=j.id WHERE j.scope=? AND e.job=? ORDER BY e.sequence`,
+      )
+      .all(scope, id);
+    return rows.map((row) => JSON.parse(String(row.entry)));
+  }
+  result(scope: string, id: string): TaskResult | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT t.result,j.status FROM task_jobs t JOIN jobs j ON t.job=j.id
+      WHERE j.scope=? AND t.job=? AND t.version=1 AND j.status IN ('completed','failed','cancelled','unknown')`,
+      )
+      .get(scope, id);
+    if (!row) return;
+    const saved: TaskResult | undefined = row.result ? JSON.parse(String(row.result)) : undefined;
+    return this.resolveResult(id, saved, row.status === 'completed' && saved?.complete === true);
+  }
+  resolveResult(
+    id: string,
+    outcome: { answer?: string; stop?: string } | undefined,
+    complete: boolean,
+  ): TaskResult | undefined {
+    const stop = terminalStop.safeParse(outcome?.stop).data;
+    const saved: TaskResult | undefined =
+      outcome?.answer !== undefined && stop
+        ? { answer: outcome.answer, stop, complete: complete && stop === 'stop', origin: 'worker' }
+        : undefined;
+    // A message can commit before the worker exit. Never search past a later turn or attempt.
+    const last = this.db
+      .prepare(
+        `SELECT entry FROM task_events WHERE job=?
+      AND json_extract(entry,'$.kind') NOT IN ('error','check','compaction')
+      ORDER BY sequence DESC LIMIT 1`,
+      )
+      .get(id);
+    if (!last) return saved;
+    const entry: TaskEntry = JSON.parse(String(last.entry));
+    if (entry.kind === 'answer') return saved;
+    const message = terminalMessage.safeParse(entry).data;
+    if (!message) return;
+    const data = message.data;
+    if (saved && saved.answer === data.text && (saved.stop === data.stop || saved.stop === 'aborted'))
+      return saved;
+    // Earlier messages without a tool marker need a matching, independently saved result.
+    if (data.hasToolCall === false)
+      return { answer: data.text, stop: data.stop, complete: false, origin: 'worker' };
+  }
+  saveResult(id: string, result: TaskResult) {
+    this.db.prepare('UPDATE task_jobs SET result=? WHERE job=?').run(JSON.stringify(result), id);
+  }
+  private prior(
+    scope: string,
+    { requestKey, digest }: ReturnType<typeof requestIdentity>,
+  ): TaskReceipt | undefined {
+    const row = this.db
+      .prepare('SELECT id,digest FROM jobs WHERE scope=? AND request_key=?')
+      .get(scope, requestKey);
+    if (row) return row.digest === digest ? this.read(scope, String(row.id)) : { status: 'conflict' };
+  }
+  lookup(scope: string, key: string, input: TaskInput): TaskReceipt {
+    return this.prior(scope, requestIdentity(key, taskInput.parse(input))) ?? { status: 'not_found' };
+  }
+  submit(
+    scope: string,
+    key: string,
+    request: TaskInput,
+    policy: ProjectPolicy,
+    predecessor?: string,
+  ): { view: TaskReceipt; created: boolean } {
+    const input = taskInput.parse(request);
+    const identity = requestIdentity(key, input, predecessor);
+    const prior = this.prior(scope, identity);
+    if (prior) return { view: prior, created: false };
+    const { requestKey, digest } = identity;
+    if (predecessor !== undefined)
+      return { view: { status: 'refused', reason: 'continuation_unavailable' }, created: false };
+    const resolution = resolveBrief(input, policy);
+    if (!resolution.ok)
+      return { view: { status: 'refused', reason: resolution.reason }, created: false };
+    const brief = resolution.value;
+    const rank = input.queue ? 'normal' : undefined;
+    const status = this.admission.decide(scope, rank, false, brief.model);
+    if (status === 'busy') return { view: { status }, created: false };
+    const id = randomUUID(),
+      thread = randomUUID();
+    const created = status === 'accepted';
+    this.db
+      .prepare(
+        'INSERT INTO jobs(id,scope,request_key,digest,evidence_id,status,held,input) VALUES (?,?,?,?,?,?,?,?)',
+      )
+      .run(
+        id,
+        scope,
+        requestKey,
+        digest,
+        randomUUID(),
+        status,
+        Number(created),
+        JSON.stringify({ version: 1, brief }),
+      );
+    this.db
+      .prepare('INSERT INTO task_jobs(job,version,thread,turn,launch,effort) VALUES (?,1,?,1,?,?)')
+      .run(id, thread, randomUUID(), brief.effort);
+    this.admission.ticket(id, scope, rank, created, undefined, brief.model);
+    this.db.prepare('INSERT INTO events(job,kind) VALUES (?,?)').run(id, status);
+    return { view: this.read(scope, id), created };
+  }
+}
+
+export type TaskEntry = {
+  thread: string;
+  job: string;
+  turn: number;
+  launch: string;
+  sequence: number;
+  origin: 'pi' | 'worker' | 'provider' | 'tool' | 'caller' | 'dispatch';
+  kind:
+    | 'session'
+    | 'message'
+    | 'tool_call'
+    | 'operation'
+    | 'tool_result'
+    | 'attempt'
+    | 'compaction'
+    | 'error'
+    | 'direction'
+    | 'effect'
+    | 'check'
+    | 'answer';
+  data: unknown;
+};
+export type TaskResult = {
+  answer: string;
+  stop: string;
+  complete: boolean;
+  origin: 'worker';
+};

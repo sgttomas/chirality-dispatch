@@ -8,11 +8,10 @@ import type { View } from './ledger.ts';
 import { action, selection, focus } from './review.ts';
 import { submission } from './register.ts';
 
-export const identity = z.strictObject({
-  client: z.string().min(1),
-  project: z.string().min(1),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-});
+import { scopeOf, type Client } from './service/identity.ts';
+import { taskPath } from './service/protocol.ts';
+import { taskTools } from './service/catalogue.ts';
+
 export function hash(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -91,7 +90,7 @@ function tools(d: Dispatch, scope: string) {
   );
   return s;
 }
-export function listener(d: Dispatch, clients: Array<z.infer<typeof identity>>, publicHost?: string) {
+export function listener(d: Dispatch, clients: Client[], publicHost?: string) {
   const hosts = new Set(['localhost', '127.0.0.1', publicHost].filter(Boolean));
   return createServer(
     { requestTimeout: 15000, headersTimeout: 10000, maxHeaderSize: 16384 },
@@ -100,7 +99,8 @@ export function listener(d: Dispatch, clients: Array<z.infer<typeof identity>>, 
         if (!res.headersSent) res.writeHead(code);
         res.end();
       };
-      if (req.url !== '/mcp') return fail(404);
+      const task = req.url === taskPath;
+      if (!task && req.url !== '/mcp') return fail(404);
       if (!hosts.has(req.headers.host?.split(':')[0]) || req.headers.origin) return fail(403);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(req.headers.authorization ?? '')?.[1];
       const match =
@@ -109,6 +109,7 @@ export function listener(d: Dispatch, clients: Array<z.infer<typeof identity>>, 
           timingSafeEqual(Buffer.from(hash(token), 'hex'), Buffer.from(c.sha256, 'hex')),
         );
       if (!match) return fail(401);
+      if (task && !match.task) return fail(403);
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'POST');
         return fail(405);
@@ -118,11 +119,11 @@ export function listener(d: Dispatch, clients: Array<z.infer<typeof identity>>, 
         let size = 0;
         for await (const part of req) {
           size += part.length;
-          if (size > 32768) return fail(413);
+          if (size > (task ? 1048576 : 32768)) return fail(413);
           parts.push(part);
         }
         const input = JSON.parse(Buffer.concat(parts).toString());
-        const s = tools(d, JSON.stringify([match.client, match.project]));
+        const s = task ? taskTools(d, scopeOf(match)) : tools(d, scopeOf(match));
         const transport = new NodeStreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
           enableJsonResponse: true,

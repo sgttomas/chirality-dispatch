@@ -15,9 +15,13 @@ describes the target. Find a contribution in the
 [register](execution/_Decomposition/Deliverables.csv) and follow the
 [query guide](AGENTS.md#query-guide) to its scope and inputs.
 
-The instructions below apply to the synthetic proof. It returns verified
-counts and keeps worker answers on the Pro. Full thread access and
-free-form assignments remain product requirements.
+The [first read-only TASK](docs/first-return.md) uses an opt-in project
+connection to send a plain brief and retrieve the complete worker answer.
+Run `node --test test/first-return.test.ts` after the locked install to
+exercise the service, stdio bridge and stock Pi with loopback inference.
+
+The instructions below apply to the separate synthetic proof. It returns
+verified counts and keeps raw proof answers on the Pro.
 
 ## Running proof
 
@@ -74,7 +78,7 @@ engineering approval.
 
 ## Run the tests
 
-Use Node 24.18 or newer on macOS or Linux. Node executes the TypeScript source directly.
+Use Node 24.18 or newer and OpenSSL on macOS or Linux. Node executes the TypeScript source directly.
 The tests use real Pi 1.12.0 with a loopback model fixture. They require no API account.
 
 ```sh
@@ -130,10 +134,10 @@ A separate [process group](src/worker.ts) runs [Pi RPC](src/pi-runner.ts) with
 a fresh home. A small [extension](src/lookup.ts) fixes the role and tool surface.
 [Verification](src/register.ts) checks the exact record IDs before exposing counts.
 
-Only trusted synthetic inputs are in scope. A restricted tool list and a clean environment
+Both paths are limited to trusted synthetic inputs. A restricted tool list and a clean environment
 do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
-Real project data, project writes, arbitrary instructions and additional profiles
-are outside this proof.
+Real project data and project writes are outside both exercises. Only the
+opt-in TASK route accepts a plain assignment and project read settings.
 
 ## Licence
 

@@ -13,13 +13,12 @@ import yaml
 STRUCTURE = "execution/PRODUCT_STRUCTURE.md"
 WORKFLOW = ".github/workflows/checks.yml"
 PROOF = {
-    "MOD-04": "src/admission.ts",
     "MOD-05": "src/register.ts src/review.ts",
-    "MOD-06": "src/ledger.ts",
-    "MOD-07": "src/activity.ts src/pressure.ts",
+    "MOD-06": "src/ledger.ts src/admission.ts",
+    "MOD-07": "src/activity.ts",
     "MOD-08": "src/lookup.ts src/pi-runner.ts",
     "MOD-09": "src/worker.ts",
-    "MOD-11": "src/dispatch.ts",
+    "MOD-11": "src/dispatch.ts src/pressure.ts",
     "MOD-12": "src/main.ts src/config.ts src/http.ts",
     "MOD-13": "scripts/t3.ts",
     "MOD-14": "scripts/evidence.ts scripts/reconcile.ts",
@@ -33,13 +32,6 @@ OUTSIDE = {
     "installation": "scripts/install-mac.sh",
 }
 Q7 = {
-    ("src/activity.ts", "src/worker.ts", "type"),
-    ("src/pressure.ts", "src/worker.ts", "type"),
-    ("src/pressure.ts", "src/ledger.ts", "type"),
-    ("src/pressure.ts", "src/dispatch.ts", "type"),
-    ("src/worker.ts", "src/dispatch.ts", "type"),
-    ("src/worker.ts", "src/ledger.ts", "type"),
-    ("src/admission.ts", "node:sqlite", "type"),
     ("scripts/evidence.ts", "node:sqlite", "import"),
     ("scripts/bench.ts", "node:sqlite", "import"),
     ("scripts/projects.ts", "node:sqlite", "import"),

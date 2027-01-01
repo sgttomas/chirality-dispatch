@@ -1,5 +1,20 @@
 id: DEL-01-03
 name: Project entry
+code_paths:
+  - src/config.ts
+  - src/http.ts
+  - src/main.ts
+  - src/service/*.ts
+  - src/threads/result.ts
+  - docs/first-return.md
+checks:
+  - test/task-service.test.ts
+  - test/bridge.test.ts
+  - test/history.test.ts
+  - test/first-return.test.ts
+  - test/mcp.test.ts
+  - test/legacy.test.ts
+  - test/restart.test.ts
 needs:
   - from: DEL-02-04
     condition: "Use IF-19 receipt, recovery, shutdown and decline-to-queue behaviour so transport failure never determines job lifetime."

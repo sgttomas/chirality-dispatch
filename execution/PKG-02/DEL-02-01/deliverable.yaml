@@ -1,5 +1,10 @@
 id: DEL-02-01
 name: Capacity decision
+code_paths:
+  - src/capacity/index.ts
+checks:
+  - test/capacity.test.ts
+  - test/admission.test.ts
 needs:
   - from: doc:docs/PRD.md#control-across-conversations
     condition: "The queue opt-out, active and waiting bounds, compatibility, disjoint progress and cross-project fairness cases define the expected results for generated snapshots."

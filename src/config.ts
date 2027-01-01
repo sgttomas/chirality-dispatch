@@ -1,9 +1,9 @@
-import { capacity } from './admission.ts';
+import { capacity } from './capacity/index.ts';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { lstatSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { identity } from './http.ts';
+import { identity, scopeOf } from './service/identity.ts';
 import type { LocalModel } from './worker.ts';
 
 export const stateDir = resolve(
@@ -28,6 +28,13 @@ export function config() {
     .parse(JSON.parse(readFileSync(join(stateDir, 'config.json'), 'utf8')));
   if (new Set(config.clients.map((c) => c.sha256)).size !== config.clients.length)
     throw Error('Repeated credential');
+  const projects = new Map<string, string>();
+  for (const client of config.clients) {
+    const key = scopeOf(client),
+      policy = JSON.stringify(client.task ?? null);
+    if (projects.has(key) && projects.get(key) !== policy) throw Error('Inconsistent project settings');
+    projects.set(key, policy);
+  }
   return config;
 }
 export function localModel(model: string): LocalModel {

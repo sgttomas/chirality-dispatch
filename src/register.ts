@@ -1,4 +1,4 @@
-import { priority } from './admission.ts';
+import { priority } from './capacity/index.ts';
 import { z } from 'zod';
 
 export const submission = z.strictObject({

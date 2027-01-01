@@ -1,13 +1,12 @@
-import { z } from 'zod';
 import type { DatabaseSync } from 'node:sqlite';
-
-export const priority = z.enum(['background', 'normal', 'urgent']);
-export type Priority = z.infer<typeof priority>;
-export const capacity = z.strictObject({
-  workers: z.number().int().min(1).max(4),
-  queue: z.number().int().min(0).max(128),
-});
-export type Capacity = z.infer<typeof capacity>;
+import {
+  capacity,
+  decide,
+  select,
+  type Capacity,
+  type Priority,
+  type Snapshot,
+} from './capacity/index.ts';
 
 function project(scope: string) {
   try {
@@ -23,12 +22,16 @@ function project(scope: string) {
 // A waiting question and an unresolved exit both continue to consume capacity.
 export class Admission {
   private db: DatabaseSync;
-  private ceiling = Infinity;
+
   constructor(db: DatabaseSync) {
     this.db = db;
     db.exec(`
    CREATE TABLE IF NOT EXISTS limits(id INTEGER PRIMARY KEY CHECK(id=1),workers INTEGER,queue INTEGER);
    INSERT OR IGNORE INTO limits VALUES (1,1,0);
+   CREATE TABLE IF NOT EXISTS admission_state(
+    id INTEGER PRIMARY KEY CHECK(id=1),ceiling INTEGER NOT NULL,until_ms INTEGER,proof_model TEXT NOT NULL);
+   INSERT OR IGNORE INTO admission_state VALUES (1,4,NULL,'proof');
+   CREATE TABLE IF NOT EXISTS job_models(job TEXT PRIMARY KEY REFERENCES jobs(id),model TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS tickets(
      job TEXT PRIMARY KEY REFERENCES jobs(id),project TEXT NOT NULL,priority TEXT NOT NULL,
      predecessor TEXT REFERENCES jobs(id),submitted INTEGER NOT NULL,admitted INTEGER,ended INTEGER,
@@ -45,62 +48,81 @@ export class Admission {
    DROP INDEX IF EXISTS one_active;
   `);
   }
-  configure(value: Capacity) {
+  configure(value: Capacity, model?: string) {
+    if (model) this.db.prepare('UPDATE admission_state SET proof_model=?').run(model);
     const { workers, queue } = capacity.parse(value);
     this.db.prepare('UPDATE limits SET workers=?,queue=? WHERE id=1').run(workers, queue);
   }
-  throttle(max: number) {
-    this.ceiling = Math.max(0, Math.floor(max));
+  throttle(max: number, until?: number) {
+    this.db
+      .prepare('UPDATE admission_state SET ceiling=?,until_ms=?')
+      .run(Math.max(0, Math.floor(max)), until ?? null);
   }
-  private space() {
-    const { workers, queue } = this.db
-      .prepare('SELECT workers,queue FROM limits WHERE id=1')
-      .get() as Capacity;
-    const used = Number(this.db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE held=1').get()!.count);
-    return { workers, queue, free: used < Math.min(workers, this.ceiling) };
+  ceiling() {
+    const row = this.db.prepare('SELECT ceiling,until_ms FROM admission_state').get()!;
+    return row.until_ms !== null && Date.now() >= Number(row.until_ms)
+      ? Math.min(1, Number(row.ceiling))
+      : Number(row.ceiling);
+  }
+  proofModel() {
+    return String(this.db.prepare('SELECT proof_model FROM admission_state').get()!.proof_model);
+  }
+  private snapshot(): Snapshot {
+    const { workers, queue } = this.db.prepare('SELECT workers,queue FROM limits').get() as Capacity;
+    const active = this.db
+      .prepare('SELECT m.model FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE held=1')
+      .all();
+    const rows = this.db
+      .prepare(
+        `
+      SELECT j.id,j.scope,q.project,q.priority,q.age_at,q.predecessor,
+             COALESCE(m.model,a.proof_model) AS model, COALESCE(r.last,0) AS last, prev.status
+        FROM tickets q JOIN jobs j ON j.id=q.job CROSS JOIN admission_state a
+        LEFT JOIN job_models m ON m.job=j.id
+        LEFT JOIN jobs prev ON prev.id=q.predecessor
+        LEFT JOIN rotation r ON r.project=q.project
+        WHERE j.status='queued' ORDER BY q.rowid`,
+      )
+      .all();
+    return {
+      workers,
+      queue,
+      ceiling: this.ceiling(),
+      serial: this.serial(),
+      active: active.map((row) => row.model as string | null),
+      waiting: rows.map((row) => ({
+        id: String(row.id),
+        scope: String(row.scope),
+        project: String(row.project),
+        model: String(row.model),
+        priority: row.priority as Priority,
+        age_at: Number(row.age_at),
+        last: Number(row.last),
+        dependent: row.predecessor !== null,
+        ready: row.predecessor === null || row.status === 'completed',
+      })),
+    };
   }
   private serial() {
     return Number(this.db.prepare('SELECT COALESCE(MAX(sequence),0) AS seq FROM tickets').get()!.seq);
   }
-  private head() {
-    // Least recently served project first. Every three intervening starts
-    // promote a waiting job one level. Original insertion order breaks ties.
-    return this.db
-      .prepare(
-        `SELECT j.id,j.scope FROM tickets q
-    JOIN jobs j ON j.id=q.job
-    LEFT JOIN jobs prev ON prev.id=q.predecessor
-    LEFT JOIN rotation r ON r.project=q.project
-    WHERE j.status='queued' AND (q.predecessor IS NULL OR prev.status='completed')
-    ORDER BY COALESCE(r.last,0),MIN(2,
-     CASE q.priority WHEN 'urgent' THEN 2 WHEN 'normal' THEN 1 ELSE 0 END
-       + CAST((?-q.age_at)/3 AS INTEGER)) DESC, q.rowid LIMIT 1`,
-      )
-      .get(this.serial()) as { id: string; scope: string } | undefined;
+  decide(scope: string, rank?: Priority, dependent = false, model = this.proofModel()) {
+    return decide(this.snapshot(), {
+      project: project(scope),
+      model,
+      dependent,
+      queue: rank !== undefined,
+    });
   }
-  decide(scope: string, rank?: Priority, dependent = false): 'accepted' | 'queued' | 'busy' {
-    const { free, queue, workers } = this.space();
-    if (!dependent && free && !this.head()) return 'accepted';
-    // One dependency per active chain remains available independently of
-    // the general waiting list, including in fail-fast single-slot mode.
-    const pending = Number(
-      this.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='queued'").get()!.n,
-    );
-    if (pending >= queue + workers) return 'busy';
-    if (dependent) return 'queued';
-    if (!rank || !queue) return 'busy';
-    const counts = this.db
-      .prepare(
-        `SELECT COUNT(*) AS total, COUNT(*) FILTER(WHERE q.project=?) AS own
-   FROM jobs j JOIN tickets q ON q.job=j.id
-   WHERE j.status='queued' AND q.predecessor IS NULL`,
-      )
-      .get(project(scope))!;
-    return Number(counts.total) >= queue || Number(counts.own) >= Math.ceil(queue / 2)
-      ? 'busy'
-      : 'queued';
-  }
-  ticket(job: string, scope: string, rank: Priority | undefined, active: boolean, predecessor?: string) {
+  ticket(
+    job: string,
+    scope: string,
+    rank: Priority | undefined,
+    active: boolean,
+    predecessor?: string,
+    model = this.proofModel(),
+  ) {
+    this.db.prepare('INSERT INTO job_models VALUES (?,?)').run(job, model);
     this.db
       .prepare(
         'INSERT INTO tickets(job,project,priority,predecessor,submitted,age_at) VALUES(?,?,?,?,?,?)',
@@ -114,12 +136,12 @@ export class Admission {
     this.db.prepare('INSERT OR REPLACE INTO rotation VALUES (?,?)').run(project(scope), seq);
   }
   claim() {
-    if (!this.space().free) return;
-    const h = this.head();
+    const h = select(this.snapshot());
     if (!h) return;
     this.db.prepare("UPDATE jobs SET status='accepted',held=1 WHERE id=? AND status='queued'").run(h.id);
+    this.db.prepare('INSERT OR IGNORE INTO job_models VALUES (?,?)').run(h.id, h.model);
     this.record(h.id, h.scope);
-    return h;
+    return { id: h.id, scope: h.scope };
   }
   end(id: string) {
     this.db.prepare('UPDATE tickets SET ended=? WHERE job=?').run(Date.now(), id);

@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { requestStarted, requestReceived } from './inference/receipts.ts';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { readFile } from 'node:fs/promises';
@@ -28,17 +28,9 @@ const descriptions = {
   mark_reviewed: 'Submit one marker to the synthetic review ledger. No arguments.',
 };
 export default function dispatchProfile(pi: ExtensionAPI) {
-  const file = join(process.env.HOME!, 'requests');
-  pi.on('before_provider_request', () => {
-    appendFileSync(file, 'start\n', { mode: 0o600 });
-  });
+  pi.on('before_provider_request', requestStarted);
   pi.on('after_provider_response', (e) => {
-    const rid = e.headers['x-omlx-request-id'];
-    appendFileSync(
-      file,
-      (e.status === 200 && rid && /^[a-fA-F0-9-]{36}$/.test(rid) ? rid : 'missing') + '\n',
-      { mode: 0o600 },
-    );
+    requestReceived(e.status === 200 ? (e.headers['x-omlx-request-id'] ?? '') : '');
   });
   pi.on('before_agent_start', (event) => {
     event.systemPromptOptions.forceSystemPrompt = role;
