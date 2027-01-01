@@ -14,9 +14,10 @@ export function inspectSession(scope: string, binding: SessionBinding) {
   if (binding.scope !== scope) return 'uncertain';
   if (binding.expired) return 'expired';
   try {
-    const { thread, sessionDir, workspace } = binding;
+    const { thread, workspace } = binding;
+    const sessionDir = realpathSync(binding.sessionDir);
     const file = SessionManager.findById(sessionDir, thread, sessionDir);
-    if (!file || !lstatSync(file).isFile() || realpathSync(dirname(file)) !== realpathSync(sessionDir))
+    if (!file || !lstatSync(file).isFile() || realpathSync(dirname(file)) !== sessionDir)
       return 'uncertain';
     const text = readFileSync(file, 'utf8');
     const entries = parseSessionEntries(text);
@@ -25,7 +26,7 @@ export function inspectSession(scope: string, binding: SessionBinding) {
       entries.length === text.trim().split('\n').length &&
       header?.type === 'session' &&
       header.id === thread &&
-      realpathSync(header.cwd) === realpathSync(sessionDir) &&
+      realpathSync(header.cwd) === sessionDir &&
       entries.some(
         (entry) =>
           entry.type === 'custom' &&

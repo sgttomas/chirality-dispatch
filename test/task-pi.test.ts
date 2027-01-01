@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readSource } from '../src/pi/extension.ts';
 import type { TaskLaunch, TaskEvent, TaskOutcome, TaskMessage } from '../src/pi/protocol.ts';
@@ -251,6 +251,12 @@ test('private RPC verifies a fresh low effort session, reads one source and pres
   const path = join(sessionDir, readdirSync(sessionDir).find((p) => p.endsWith('.jsonl'))!);
   const before = readFileSync(path);
   assert.equal(inspectSession('same', binding), 'present');
+  const alias = join(root, 'alias');
+  symlinkSync(root, alias);
+  const aliased = { ...binding, sessionDir: join(alias, basename(sessionDir)) };
+  assert.equal(inspectSession('same', aliased), 'present');
+  assert.equal(inspectSession('foreign', aliased), 'uncertain');
+  assert.equal(inspectSession('same', { ...aliased, workspace: root }), 'uncertain');
   assert.equal(inspectSession('foreign', binding), 'uncertain');
   assert.equal(inspectSession('same', { ...binding, workspace: root }), 'uncertain');
   assert.equal(inspectSession('same', { ...binding, thread: next.launch.thread }), 'uncertain');
