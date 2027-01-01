@@ -1,0 +1,55 @@
+import type { ResolvedBrief } from '../brief/index.ts';
+
+type Identity = { launch: string; job: string; thread: string; turn: number };
+export type TaskLaunch = Identity & {
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  brief: ResolvedBrief;
+  sessionDir: string;
+  limits?: { contextWindow: number; maxTokens: number };
+};
+
+type Tool = { operation: string; name: string };
+export type Observation =
+  | {
+      origin: 'pi';
+      kind: 'session';
+      data: {
+        session: string;
+        model: string;
+        effort: string;
+        provider: 'local';
+        agentRetry: false;
+        providerRetries: 0;
+        compaction: false;
+        contextWindow: number;
+        maxTokens: number;
+      };
+    }
+  | {
+      origin: 'provider';
+      kind: 'attempt';
+      data: { attempt: number; phase: 'start' | 'response'; requestId?: string };
+    }
+  | {
+      origin: 'worker';
+      kind: 'message';
+      data: { role: 'assistant' | 'user'; text: string; stop?: string };
+    }
+  | { origin: 'pi'; kind: 'tool_call'; data: Tool & { args: unknown } }
+  | { origin: 'tool'; kind: 'operation'; data: Tool & { effect: 'read' } }
+  | { origin: 'tool'; kind: 'tool_result'; data: Tool & { result: unknown; isError: boolean } }
+  | {
+      origin: 'pi';
+      kind: 'compaction';
+      data: { phase: 'start' | 'end'; reason: string; aborted?: boolean };
+    }
+  | { origin: 'pi'; kind: 'error'; data: { reason: string } };
+export type TaskEvent = Identity & { sequence: number } & Observation;
+export type TaskOutcome = {
+  answer?: string;
+  stop?: string;
+  failure?: 'worker_error' | 'unconfirmed' | 'invalid_tool' | 'invalid_answer';
+};
+export type TaskMessage = { kind: 'event'; detail: TaskEvent } | { kind: 'result'; detail: TaskOutcome };

@@ -1,11 +1,13 @@
 // Process-group leader. No inherited T3 configuration, service secrets or user home.
-import { RpcClient } from '@earendil-works/pi-coding-agent';
+import { RpcClient, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { assignment, role, type Order } from './register.ts';
 
 import { task, toolFor, steeringText, type Control, type Turn } from './review.ts';
+export type { Order } from './register.ts';
+export type { Interaction } from './review.ts';
 export type Launch = {
   session?: { id: string; work: string; resume: boolean; action: Turn['action'] };
   mode: Order['mode'];
@@ -111,7 +113,11 @@ async function run(config: Launch) {
   });
   writeFileSync(
     join(dir, 'settings.json'),
-    JSON.stringify({ retry: { enabled: false }, compaction: { enabled: false } }),
+    JSON.stringify({
+      retry: { enabled: false, provider: { maxRetries: 0 } },
+      compaction: { enabled: false },
+      cacheWarming: 'off',
+    }),
     { mode: 0o600 },
   );
   const cliPath = fileURLToPath(
@@ -167,10 +173,7 @@ async function run(config: Launch) {
     }
     if (e.type === 'message_end' && e.message.role === 'assistant') {
       lastStop = e.message.stopReason;
-      finalText = e.message.content
-        .flatMap((c) => (c.type === 'text' ? [c.text] : []))
-        .join('')
-        .slice(0, 8192);
+      finalText = e.message.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
       send('model_turn', {
         stop: lastStop,
         input: e.message.usage.input,
@@ -186,7 +189,19 @@ async function run(config: Launch) {
   await client.start();
   if (cancelling) return;
   const status = await client.getState();
-  if (status.model?.provider !== 'local' || status.model?.id !== model) return finish('worker_error');
+  const settings = SettingsManager.create(session?.work ?? home, dir, { projectTrusted: true });
+  if (
+    status.model?.provider !== 'local' ||
+    status.model?.id !== model ||
+    status.model.baseUrl !== baseUrl ||
+    status.thinkingLevel !== 'off' ||
+    status.autoCompactionEnabled ||
+    settings.getRetryEnabled() ||
+    settings.getProviderRetrySettings().maxRetries !== 0 ||
+    settings.getCacheWarmingMode() !== 'off'
+  )
+    return finish('worker_error');
+  send('startup', { providerRetries: 0 });
   if (cancelling) return;
   if (session) {
     if (
