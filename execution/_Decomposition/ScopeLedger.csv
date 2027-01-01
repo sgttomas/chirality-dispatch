@@ -1,98 +1,98 @@
 ScopeItemID,InOutStatus,ScopeItemStatement,SourceRef,PackageID,DeliverableIDs,ObjectiveIDs,DecisionRef,OpenIssue,Notes
-SOW-001,IN,Provide the same Dispatch operations to Pi and cloud-backed callers in T3.,PRD:L37-L41,,,OBJ-001,B1,FALSE,
-SOW-002,IN,Configure one trusted project connection for shared TASK access without separate sharing approval.,PRD:L45-L50,,,OBJ-001;OBJ-002,B1,FALSE,A cloud caller may send content to its provider.
-SOW-003,IN,Expose the worker thread through MCP without requiring a second top-level T3 conversation.,PRD:L73-L76,,,OBJ-002,B1,FALSE,
-SOW-004,IN,Start a TASK from plain language using project settings for unchanged workspace and tools.,PRD:L138-L143 (D-01),,,OBJ-001,B1,FALSE,
-SOW-005,IN,"Allow the brief to carry sources, method, expected output, checks, limits, reserved choices and integrator.",PRD:L138-L143 (D-01),,,OBJ-001,B1,FALSE,
-SOW-006,IN,Let the caller convey the owner's model and reasoning effort per assignment.,PRD:L142-L143 (D-01),,,OBJ-001,B1,TRUE,Q1
-SOW-007,IN,Return a stable thread reference and job receipt promptly.,PRD:L145-L146 (D-01),,,OBJ-001;OBJ-003,B1,FALSE,
-SOW-008,IN,"Manage request keys, retries and connections for the caller without manual ID handling, per-task configuration files or job type registration.",PRD:L145-L148 (D-01),,,OBJ-001;OBJ-003,B1,FALSE,
-SOW-009,IN,"Let the owner choose worker model and effort independently of the caller's provider, model and effort.",PRD:L150-L152 (D-02),,,OBJ-001,B1,FALSE,
-SOW-010,IN,Resolve each omitted selection only from an explicit owner-set project default.,PRD:L152-L153 (D-02),,,OBJ-001,B1,TRUE,Q1
-SOW-011,IN,"Check the combination against owner permission and local support, refusing undefined, disallowed or unsupported choices with reasons and no substitution.",PRD:L153-L156 (D-02),,,OBJ-001,B1,FALSE,
-SOW-012,IN,Record the effective model and effort at admission and verify both at Pi startup.,PRD:L155-L156 (D-02),,,OBJ-001;OBJ-003,B1,FALSE,"For queued work keep both selections from durable receipt through delayed admission and startup despite changed defaults (D-06, PRD:L204-L209)."
-SOW-013,IN,Start each fresh assignment in an independent Pi session even with the same provider and model on both sides.,PRD:L158-L159 (D-02),,,OBJ-001,B1,FALSE,
-SOW-014,IN,"Use caller-supplied TASK duties and project rules while excluding the T3 system prompt, parent transcript, unrelated sessions and ambient home configuration.",PRD:L159-L162 (D-02),,,OBJ-001,B1,FALSE,
-SOW-015,IN,Use ordinary project Pi tools and workspace on the Pro with file references that need no content transfer into T3.,PRD:L164-L166 (D-03),,,OBJ-001,B1,FALSE,
-SOW-016,IN,"For a supplied skill, have the caller or project resolve its version, check TASK eligibility and supply the method and resources.",PRD:L166-L168 (D-03),,,OBJ-001,B1,FALSE,
-SOW-017,IN,"Report missing files, wrong revisions and unavailable tools in the thread and ask the caller for missing inputs.",PRD:L168-L170 (D-03),,,OBJ-001,B1,FALSE,
-SOW-018,IN,Continue independent work despite missing inputs.,PRD:L169-L170 (D-03),,,OBJ-001,B1,FALSE,
-SOW-019,IN,"Return the complete final answer to T3 by default with original wording, qualifications, evidence references and open matters.",PRD:L172-L174 (D-04),,,OBJ-002,B1,FALSE,
-SOW-020,IN,Identify partial work and distinguish worker claims from independent checks.,PRD:L174-L175 (D-04),,,OBJ-002,B1,FALSE,
-SOW-021,IN,"Find active and past threads by brief, status and recent activity in T3.",PRD:L177-L178 (D-04),,,OBJ-002,B1,FALSE,
-SOW-022,IN,"Read all or part of the ordered thread including assignment, messages, questions, answers, steering, tool calls and results, reported errors and follow-ups.",PRD:L178-L180 (D-04),,,OBJ-002,B1,FALSE,
-SOW-023,IN,Retrieve changes since the caller's last read.,PRD:L181-L182 (D-04),,,OBJ-002,B1,FALSE,
-SOW-024,IN,Keep reads free of worker turns and additions to the worker prompt.,PRD:L181-L182 (D-04),,,OBJ-002;OBJ-004,B1,FALSE,
-SOW-025,IN,"Recover a multi-message answer in order across disconnects without gaps, duplicates or reruns.",PRD:L184-L186 (D-04),,,OBJ-002,B1,FALSE,Delivery interruption differs from SOW-026.
-SOW-026,IN,Mark an answer incomplete when generation ends early.,PRD:L186-L187 (D-04),,,OBJ-002,B1,FALSE,
-SOW-027,IN,Keep routine status small and allow selective inspection of long tool output.,PRD:L187-L188 (D-04),,,OBJ-002,B1,FALSE,
-SOW-028,IN,"Trace a finding from T3 to its turn, source revision, tool output and checks.",PRD:L190-L192 (D-05),,,OBJ-002,B1,FALSE,
-SOW-029,IN,Keep the original contribution available alongside a requested correction.,PRD:L192-L193 (D-05),,,OBJ-002,B1,FALSE,
-SOW-030,IN,"Identify affected files, checks made and remaining work for changes.",PRD:L193-L195 (D-05),,,OBJ-002,B1,FALSE,
-SOW-031,IN,"Keep run success distinct from correctness, integration and human acceptance.",PRD:L194-L195 (D-05),,,OBJ-002,B1,FALSE,
-SOW-032,IN,Reopen a thread and retrieve earlier answers through Dispatch after service restart.,PRD:L197-L198 (D-05),,,OBJ-002;OBJ-005,B1,TRUE,Q2
-SOW-033,IN,Show missing or expired history and whether the Pi session can continue.,PRD:L198-L199 (D-05),,,OBJ-002,B1,TRUE,Q2
-SOW-034,IN,Keep routine examination and repair in T3 and refer uncertain outcomes to the local operator on the Pro.,PRD:L199-L200 (D-05),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-035,IN,"Let another conversation using the same client and project connection find, read and control the same TASK.",PRD:L204-L206 (D-06),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-036,IN,Acknowledge only durable receipt.,PRD:L206-L207 (D-06),,,OBJ-003,B1,FALSE,
-SOW-037,IN,Recover the same job with its original model and effort on identical same-key retry even after defaults change.,PRD:L207-L209 (D-06),,,OBJ-001;OBJ-003,B1,FALSE,Includes a lost acknowledgement. See SOW-012 for delayed admission.
-SOW-038,IN,"Report conflict for changed content under the same key, including changed model or effort.",PRD:L207-L209 (D-06),,,OBJ-003,B1,FALSE,
-SOW-039,IN,Bound active and waiting work across callers and reserve capacity atomically.,PRD:L211-L212 (D-07),,,OBJ-003,B1,TRUE,Q3
-SOW-040,IN,Allow callers to decline queuing.,PRD:L212-L215 (D-07),,,OBJ-003,B1,FALSE,
-SOW-041,IN,Keep other eligible projects moving under sustained demand.,PRD:L212-L213 (D-07),,,OBJ-003,B1,FALSE,
-SOW-042,IN,"For an incompatible model load, report busy or queue within limits if requested, without displacing active work.",PRD:L213-L216 (D-07),,,OBJ-003,B1,FALSE,
-SOW-043,IN,Allow concurrent disjoint assignments with the integrator identifying overlapping writes before delegation.,PRD:L215-L216 (D-07),,,OBJ-003,B1,FALSE,
-SOW-044,IN,"Let the caller answer a question, steer active work or stop it from T3.",PRD:L218-L220 (D-08),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-045,IN,Show whether the worker received each direction.,PRD:L219-L220 (D-08),,,OBJ-002,B1,FALSE,
-SOW-046,IN,Preserve turn order across simultaneous callers and report late or conflicting directions without silently starting new work.,PRD:L220-L222 (D-08),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-047,IN,Give a follow-up its own job in the same TASK thread using prior context.,PRD:L222-L223 (D-08),,,OBJ-002;OBJ-004,B1,FALSE,A follow-up is new work. A retry is not.
-SOW-048,IN,Explain incompatible continuation and leave a fresh start to the caller's choice.,PRD:L223-L225 (D-08),,,OBJ-001;OBJ-002,B1,FALSE,
-SOW-049,IN,Let the caller wait for a question or completion or check later without repeated prompting by the person.,PRD:L227-L229 (D-08),,,OBJ-002,B1,FALSE,
-SOW-050,IN,"Distinguish queued, running, waiting for input and cleaning up.",PRD:L229-L232 (D-08),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-051,IN,"Show elapsed time, recent activity and resource use where available and distinguish missing observations from inactivity.",PRD:L231-L232 (D-08),,,OBJ-002,B1,FALSE,
-SOW-052,IN,Keep the job observable after client timeout.,PRD:L234-L235 (D-09),,,OBJ-003,B1,FALSE,
-SOW-053,IN,Enforce separate waiting and execution limits across host sleep.,PRD:L235-L236 (D-09),,,OBJ-003,B1,FALSE,
-SOW-054,IN,On withdrawal stop outstanding work where possible and suppress late success.,PRD:L236-L237 (D-09),,,OBJ-003,B1,FALSE,
-SOW-055,IN,Account for each admitted state-changing tool operation separately from the job.,PRD:L237-L238 (D-09),,,OBJ-003,B1,FALSE,
-SOW-056,IN,Preserve unknown outcomes after interruption and never replay uncertain work automatically.,PRD:L238-L239 (D-09),,,OBJ-003;OBJ-004,B1,FALSE,
-SOW-057,IN,Distinguish busy with nothing accepted from a lost reply recoverable by retrying the same request.,PRD:L243-L244 (D-09),,,OBJ-003,B1,FALSE,
-SOW-058,IN,Keep queued work durable and withdrawable without reserving a worker.,PRD:L245 (D-09),,,OBJ-003,B1,FALSE,See SOW-012 for the selections that travel with this job.
-SOW-059,IN,"Allow progress checks and intervention while running or awaiting input, including the possibility of question expiry.",PRD:L246 (D-09),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-060,IN,Show pending cleanup and possible operation completion on withdrawal.,PRD:L247 (D-09),,,OBJ-003,B1,FALSE,
-SOW-061,IN,Hold uncertain capacity for local reconciliation even if a tool receipt settles a change without establishing job success.,PRD:L250 (D-09),,,OBJ-003;OBJ-005,B1,FALSE,
-SOW-062,IN,"Preserve system instructions, tool definitions and ordering across compatible turns including fresh-process resume, excluding volatile values from the prefix.",PRD:L260-L263 (D-10),,,OBJ-004,B1,TRUE,Q5
-SOW-063,IN,"Apply necessary assignment, tool or model changes even at the cost of reuse.",PRD:L263-L264 (D-10),,,OBJ-004,B1,FALSE,
-SOW-064,IN,"Append instructions, tool results, steering and follow-ups in order without rewriting earlier messages.",PRD:L266-L268 (D-11),,,OBJ-004,B1,FALSE,
-SOW-065,IN,Preserve the thread record through Pi compaction and expose compaction when inspecting reuse.,PRD:L268-L269 (D-11),,,OBJ-002;OBJ-004,B1,FALSE,
-SOW-066,IN,"Show usage in T3 for every worker inference request within each turn, including total, cached, fresh and output tokens.",PRD:L271-L275 (D-12),,,OBJ-004,B1,TRUE,Q5
-SOW-067,IN,Count each input token once with fresh input equal to total less cached input.,PRD:L274-L275 (D-12),,,OBJ-004,B1,FALSE,
-SOW-068,IN,Show time from worker inference request to first generated token separately from queue time.,PRD:L275-L277 (D-12),,,OBJ-004,B1,TRUE,Q5
-SOW-069,IN,Mark missing measurements unavailable.,PRD:L277 (D-12),,,OBJ-004,B1,FALSE,
-SOW-070,IN,"Allow full prefill from saved Pi context after eviction or inference restart, retaining brief, prior results, pending instructions and checks.",PRD:L279-L281 (D-13),,,OBJ-004,B1,FALSE,
-SOW-071,IN,Never repeat tool actions to rebuild cache and apply interruption rules before continuing interrupted work.,PRD:L281-L283 (D-13),,,OBJ-003;OBJ-004,B1,FALSE,
-SOW-072,IN,Deliver the T3 connection to Dispatch through MCP.,PRD:L292-L294,,,OBJ-001;OBJ-005,B1,FALSE,PRD:L340-L341
-SOW-073,IN,Deliver the Pro service using stock Pi via private RPC for local TASK sessions.,PRD:L287-L296,,,OBJ-001;OBJ-005,B1,FALSE,PRD:L340-L341
-SOW-074,IN,Use oMLX on the Pro for selected-model inference and prefix caching.,PRD:L294-L296,,,OBJ-001;OBJ-004,B1,FALSE,
-SOW-075,IN,"Provide operator guidance for local inspection, recovery, capacity reduction and rollback.",PRD:L340-L341,,,OBJ-005,B1,FALSE,
-SOW-076,IN,Preserve access to existing evidence.,PRD:L341-L342,,,OBJ-005,B1,TRUE,Q4
-SOW-077,IN,Preserve the synthetic regression exercise.,PRD:L342,,,OBJ-005,B1,FALSE,
-SOW-078,IN,Resolve existing caller compatibility before replacing the installed service.,PRD:L342-L343,,,OBJ-005,B1,TRUE,Q4
-SOW-079,IN,"Validate the practitioner's ability to recover, diagnose and correct an unseen synthetic assignment in T3 and identify the decision and its evidence.",PRD:L345-L350,,,OBJ-002,B1,FALSE,
-SOW-080,IN,Compare time and steps to a checked contribution against direct Pi use.,PRD:L345-L347,,,OBJ-002,B1,FALSE,
-SOW-081,IN,"Measure cache reuse, fresh prefill and time to first token on representative threads alone and sharing local inference with a Pi caller, including long responses and simultaneous jobs.",PRD:L358,,,OBJ-003;OBJ-004,B1,TRUE,Q3
-SOW-082,OUT,Per-task clearance.,PRD:L52-L55,,,,B1,FALSE,
-SOW-083,OUT,A separate permission system for individual conversations.,PRD:L52-L55,,,,B1,FALSE,
-SOW-084,OUT,A new filesystem sandbox.,PRD:L52-L55,,,,B1,FALSE,
-SOW-085,OUT,Required integration with a particular professional application.,PRD:L298-L300,,,,B1,FALSE,
-SOW-086,OUT,Replacing T3.,PRD:L300-L301,,,,B1,FALSE,
-SOW-087,OUT,Supporting additional control environments.,PRD:L300-L301,,,,B1,FALSE,
-SOW-088,OUT,Building a workflow engine.,PRD:L300-L301,,,,B1,FALSE,
-SOW-089,OUT,Phase 3.,PRD:L301,,,,B1,FALSE,
-SOW-090,OUT,Dispatch selecting skills.,PRD:L301-L303,,,,B1,FALSE,
-SOW-091,OUT,Dispatch defining agent profiles.,PRD:L301-L303,,,,B1,FALSE,
-SOW-092,OUT,Dispatch assessing professional judgment.,PRD:L301-L303,,,,B1,FALSE,
-SOW-093,TBD,Exact way the owner expresses per-assignment choices and sets project defaults.,PRD:L356,,,,B1,TRUE,Q1
-SOW-094,TBD,"Retention periods for finding, reading and resuming work.",PRD:L357,,,,B1,TRUE,Q2
-SOW-095,TBD,Service targets and operating limits for representative workloads.,PRD:L358,,,,B1,TRUE,Q3
-SOW-096,IN,"On completion make the full answer, checks, partial work and unchecked matters visible.",PRD:L248 (D-09),,,OBJ-002;OBJ-003,B1,FALSE,
-SOW-097,IN,On failure or cancellation show the reason and outstanding effects to check before commissioning new work.,PRD:L249 (D-09),,,OBJ-003,B1,FALSE,
+SOW-001,IN,Provide the same Dispatch operations to Pi and cloud-backed callers in T3.,PRD:L37-L41,PKG-01,DEL-01-03;DEL-01-04;DEL-03-04;DEL-06-03,OBJ-001,B1,FALSE,
+SOW-002,IN,Configure one trusted project connection for shared TASK access without separate sharing approval.,PRD:L45-L50,PKG-01,DEL-01-03;DEL-01-04;DEL-06-03,OBJ-001;OBJ-002,B1,FALSE,A cloud caller may send content to its provider.
+SOW-003,IN,Expose the worker thread through MCP without requiring a second top-level T3 conversation.,PRD:L73-L76,PKG-01,DEL-01-03;DEL-03-02,OBJ-002,B1,FALSE,
+SOW-004,IN,Start a TASK from plain language using project settings for unchanged workspace and tools.,PRD:L138-L143 (D-01),PKG-01,DEL-01-01;DEL-01-03;DEL-01-05,OBJ-001,B1,FALSE,
+SOW-005,IN,"Allow the brief to carry sources, method, expected output, checks, limits, reserved choices and integrator.",PRD:L138-L143 (D-01),PKG-01,DEL-01-01;DEL-01-03;DEL-01-05,OBJ-001,B1,FALSE,
+SOW-006,IN,Let the caller convey the owner's model and reasoning effort per assignment.,PRD:L142-L143 (D-01),PKG-01,DEL-01-01;DEL-01-03,OBJ-001,B1,TRUE,Q1
+SOW-007,IN,Return a stable thread reference and job receipt promptly.,PRD:L145-L146 (D-01),PKG-02,DEL-01-03;DEL-01-04;DEL-02-02,OBJ-001;OBJ-003,B1,FALSE,
+SOW-008,IN,"Manage request keys, retries and connections for the caller without manual ID handling, per-task configuration files or job type registration.",PRD:L145-L148 (D-01),PKG-01,DEL-01-04,OBJ-001;OBJ-003,B1,FALSE,
+SOW-009,IN,"Let the owner choose worker model and effort independently of the caller's provider, model and effort.",PRD:L150-L152 (D-02),PKG-01,DEL-01-01;DEL-01-02,OBJ-001,B1,FALSE,
+SOW-010,IN,Resolve each omitted selection only from an explicit owner-set project default.,PRD:L152-L153 (D-02),PKG-01,DEL-01-01,OBJ-001,B1,TRUE,Q1
+SOW-011,IN,"Check the combination against owner permission and local support, refusing undefined, disallowed or unsupported choices with reasons and no substitution.",PRD:L153-L156 (D-02),PKG-01,DEL-01-01;DEL-01-02,OBJ-001,B1,FALSE,
+SOW-012,IN,Record the effective model and effort at admission and verify both at Pi startup.,PRD:L155-L156 (D-02),PKG-01,DEL-01-01;DEL-01-02;DEL-02-02;DEL-02-03;DEL-02-04,OBJ-001;OBJ-003,B1,FALSE,"For queued work keep both selections from durable receipt through delayed admission and startup despite changed defaults (D-06, PRD:L204-L209)."
+SOW-013,IN,Start each fresh assignment in an independent Pi session even with the same provider and model on both sides.,PRD:L158-L159 (D-02),PKG-01,DEL-01-02,OBJ-001,B1,FALSE,
+SOW-014,IN,"Use caller-supplied TASK duties and project rules while excluding the T3 system prompt, parent transcript, unrelated sessions and ambient home configuration.",PRD:L159-L162 (D-02),PKG-01,DEL-01-01;DEL-01-02;DEL-01-05,OBJ-001,B1,FALSE,
+SOW-015,IN,Use ordinary project Pi tools and workspace on the Pro with file references that need no content transfer into T3.,PRD:L164-L166 (D-03),PKG-01,DEL-01-02;DEL-01-05,OBJ-001,B1,FALSE,
+SOW-016,IN,"For a supplied skill, have the caller or project resolve its version, check TASK eligibility and supply the method and resources.",PRD:L166-L168 (D-03),PKG-01,DEL-01-01;DEL-01-05;DEL-03-04,OBJ-001,B1,FALSE,
+SOW-017,IN,"Report missing files, wrong revisions and unavailable tools in the thread and ask the caller for missing inputs.",PRD:L168-L170 (D-03),PKG-01,DEL-01-05;DEL-03-04,OBJ-001,B1,FALSE,
+SOW-018,IN,Continue independent work despite missing inputs.,PRD:L169-L170 (D-03),PKG-01,DEL-01-05,OBJ-001,B1,FALSE,
+SOW-019,IN,"Return the complete final answer to T3 by default with original wording, qualifications, evidence references and open matters.",PRD:L172-L174 (D-04),PKG-03,DEL-01-02;DEL-01-03;DEL-01-04;DEL-03-01;DEL-03-02,OBJ-002,B1,FALSE,
+SOW-020,IN,Identify partial work and distinguish worker claims from independent checks.,PRD:L174-L175 (D-04),PKG-03,DEL-03-01;DEL-03-03,OBJ-002,B1,FALSE,
+SOW-021,IN,"Find active and past threads by brief, status and recent activity in T3.",PRD:L177-L178 (D-04),PKG-03,DEL-03-02,OBJ-002,B1,FALSE,
+SOW-022,IN,"Read all or part of the ordered thread including assignment, messages, questions, answers, steering, tool calls and results, reported errors and follow-ups.",PRD:L178-L180 (D-04),PKG-03,DEL-03-01;DEL-03-02;DEL-03-03,OBJ-002,B1,FALSE,
+SOW-023,IN,Retrieve changes since the caller's last read.,PRD:L181-L182 (D-04),PKG-03,DEL-03-02,OBJ-002,B1,FALSE,
+SOW-024,IN,Keep reads free of worker turns and additions to the worker prompt.,PRD:L181-L182 (D-04),PKG-03,DEL-01-03;DEL-03-02,OBJ-002;OBJ-004,B1,FALSE,
+SOW-025,IN,"Recover a multi-message answer in order across disconnects without gaps, duplicates or reruns.",PRD:L184-L186 (D-04),PKG-03,DEL-01-04;DEL-03-01;DEL-03-02,OBJ-002,B1,FALSE,Delivery interruption differs from SOW-026.
+SOW-026,IN,Mark an answer incomplete when generation ends early.,PRD:L186-L187 (D-04),PKG-03,DEL-01-02;DEL-03-01,OBJ-002,B1,FALSE,
+SOW-027,IN,Keep routine status small and allow selective inspection of long tool output.,PRD:L187-L188 (D-04),PKG-03,DEL-03-02;DEL-04-03,OBJ-002,B1,FALSE,
+SOW-028,IN,"Trace a finding from T3 to its turn, source revision, tool output and checks.",PRD:L190-L192 (D-05),PKG-03,DEL-03-03;DEL-03-04,OBJ-002,B1,FALSE,
+SOW-029,IN,Keep the original contribution available alongside a requested correction.,PRD:L192-L193 (D-05),PKG-03,DEL-03-03;DEL-03-04;DEL-04-02,OBJ-002,B1,FALSE,
+SOW-030,IN,"Identify affected files, checks made and remaining work for changes.",PRD:L193-L195 (D-05),PKG-03,DEL-03-03;DEL-03-04,OBJ-002,B1,FALSE,
+SOW-031,IN,"Keep run success distinct from correctness, integration and human acceptance.",PRD:L194-L195 (D-05),PKG-03,DEL-03-01;DEL-03-03,OBJ-002,B1,FALSE,
+SOW-032,IN,Reopen a thread and retrieve earlier answers through Dispatch after service restart.,PRD:L197-L198 (D-05),PKG-03,DEL-03-01;DEL-03-02;DEL-04-02,OBJ-002;OBJ-005,B1,TRUE,Q2
+SOW-033,IN,Show missing or expired history and whether the Pi session can continue.,PRD:L198-L199 (D-05),PKG-03,DEL-01-02;DEL-03-02;DEL-04-02,OBJ-002,B1,TRUE,Q2
+SOW-034,IN,Keep routine examination and repair in T3 and refer uncertain outcomes to the local operator on the Pro.,PRD:L199-L200 (D-05),PKG-03,DEL-02-05;DEL-03-03;DEL-03-04;DEL-06-02,OBJ-002;OBJ-003,B1,FALSE,
+SOW-035,IN,"Let another conversation using the same client and project connection find, read and control the same TASK.",PRD:L204-L206 (D-06),PKG-02,DEL-01-03;DEL-01-04;DEL-02-02;DEL-03-02;DEL-04-01,OBJ-002;OBJ-003,B1,FALSE,
+SOW-036,IN,Acknowledge only durable receipt.,PRD:L206-L207 (D-06),PKG-02,DEL-02-02;DEL-02-04,OBJ-003,B1,FALSE,
+SOW-037,IN,Recover the same job with its original model and effort on identical same-key retry even after defaults change.,PRD:L207-L209 (D-06),PKG-02,DEL-01-04;DEL-02-02;DEL-02-04;DEL-04-02,OBJ-001;OBJ-003,B1,FALSE,Includes a lost acknowledgement. See SOW-012 for delayed admission.
+SOW-038,IN,"Report conflict for changed content under the same key, including changed model or effort.",PRD:L207-L209 (D-06),PKG-02,DEL-01-04;DEL-02-02;DEL-04-02,OBJ-003,B1,FALSE,
+SOW-039,IN,Bound active and waiting work across callers and reserve capacity atomically.,PRD:L211-L212 (D-07),PKG-02,DEL-02-01;DEL-02-02;DEL-02-04;DEL-05-04,OBJ-003,B1,TRUE,Q3
+SOW-040,IN,Allow callers to decline queuing.,PRD:L212-L215 (D-07),PKG-02,DEL-01-03;DEL-01-04;DEL-02-01;DEL-02-02,OBJ-003,B1,FALSE,
+SOW-041,IN,Keep other eligible projects moving under sustained demand.,PRD:L212-L213 (D-07),PKG-02,DEL-02-01;DEL-02-04;DEL-05-04,OBJ-003,B1,FALSE,
+SOW-042,IN,"For an incompatible model load, report busy or queue within limits if requested, without displacing active work.",PRD:L213-L216 (D-07),PKG-02,DEL-02-01;DEL-02-02;DEL-02-04;DEL-05-04,OBJ-003,B1,FALSE,
+SOW-043,IN,Allow concurrent disjoint assignments with the integrator identifying overlapping writes before delegation.,PRD:L215-L216 (D-07),PKG-02,DEL-02-01;DEL-02-04;DEL-03-04;DEL-05-04,OBJ-003,B1,FALSE,
+SOW-044,IN,"Let the caller answer a question, steer active work or stop it from T3.",PRD:L218-L220 (D-08),PKG-04,DEL-04-01,OBJ-002;OBJ-003,B1,FALSE,
+SOW-045,IN,Show whether the worker received each direction.,PRD:L219-L220 (D-08),PKG-04,DEL-04-01,OBJ-002,B1,FALSE,
+SOW-046,IN,Preserve turn order across simultaneous callers and report late or conflicting directions without silently starting new work.,PRD:L220-L222 (D-08),PKG-04,DEL-04-01;DEL-04-02,OBJ-002;OBJ-003,B1,FALSE,
+SOW-047,IN,Give a follow-up its own job in the same TASK thread using prior context.,PRD:L222-L223 (D-08),PKG-04,DEL-04-02;DEL-05-01,OBJ-002;OBJ-004,B1,FALSE,A follow-up is new work. A retry is not.
+SOW-048,IN,Explain incompatible continuation and leave a fresh start to the caller's choice.,PRD:L223-L225 (D-08),PKG-04,DEL-04-02,OBJ-001;OBJ-002,B1,FALSE,
+SOW-049,IN,Let the caller wait for a question or completion or check later without repeated prompting by the person.,PRD:L227-L229 (D-08),PKG-04,DEL-04-03,OBJ-002,B1,FALSE,
+SOW-050,IN,"Distinguish queued, running, waiting for input and cleaning up.",PRD:L229-L232 (D-08),PKG-04,DEL-02-04;DEL-04-03,OBJ-002;OBJ-003,B1,FALSE,
+SOW-051,IN,"Show elapsed time, recent activity and resource use where available and distinguish missing observations from inactivity.",PRD:L231-L232 (D-08),PKG-04,DEL-04-03;DEL-05-02,OBJ-002,B1,FALSE,
+SOW-052,IN,Keep the job observable after client timeout.,PRD:L234-L235 (D-09),PKG-02,DEL-01-04;DEL-02-03;DEL-02-04;DEL-03-02;DEL-04-03,OBJ-003,B1,FALSE,
+SOW-053,IN,Enforce separate waiting and execution limits across host sleep.,PRD:L235-L236 (D-09),PKG-02,DEL-02-04;DEL-05-04;DEL-06-04,OBJ-003,B1,FALSE,
+SOW-054,IN,On withdrawal stop outstanding work where possible and suppress late success.,PRD:L236-L237 (D-09),PKG-02,DEL-02-03;DEL-02-04;DEL-02-05;DEL-04-01,OBJ-003,B1,FALSE,
+SOW-055,IN,Account for each admitted state-changing tool operation separately from the job.,PRD:L237-L238 (D-09),PKG-02,DEL-02-05,OBJ-003,B1,FALSE,
+SOW-056,IN,Preserve unknown outcomes after interruption and never replay uncertain work automatically.,PRD:L238-L239 (D-09),PKG-02,DEL-02-03;DEL-02-04;DEL-02-05;DEL-06-02;DEL-06-04,OBJ-003;OBJ-004,B1,FALSE,
+SOW-057,IN,Distinguish busy with nothing accepted from a lost reply recoverable by retrying the same request.,PRD:L243-L244 (D-09),PKG-02,DEL-02-01;DEL-02-02;DEL-02-04,OBJ-003,B1,FALSE,
+SOW-058,IN,Keep queued work durable and withdrawable without reserving a worker.,PRD:L245 (D-09),PKG-02,DEL-02-01;DEL-02-02;DEL-02-04,OBJ-003,B1,FALSE,See SOW-012 for the selections that travel with this job.
+SOW-059,IN,"Allow progress checks and intervention while running or awaiting input, including the possibility of question expiry.",PRD:L246 (D-09),PKG-04,DEL-04-01;DEL-04-03,OBJ-002;OBJ-003,B1,FALSE,
+SOW-060,IN,Show pending cleanup and possible operation completion on withdrawal.,PRD:L247 (D-09),PKG-02,DEL-02-04;DEL-02-05;DEL-04-03,OBJ-003,B1,FALSE,
+SOW-061,IN,Hold uncertain capacity for local reconciliation even if a tool receipt settles a change without establishing job success.,PRD:L250 (D-09),PKG-02,DEL-02-03;DEL-02-04;DEL-02-05;DEL-06-02;DEL-06-04,OBJ-003;OBJ-005,B1,FALSE,
+SOW-062,IN,"Preserve system instructions, tool definitions and ordering across compatible turns including fresh-process resume, excluding volatile values from the prefix.",PRD:L260-L263 (D-10),PKG-05,DEL-05-01;DEL-05-04,OBJ-004,B1,TRUE,Q5
+SOW-063,IN,"Apply necessary assignment, tool or model changes even at the cost of reuse.",PRD:L263-L264 (D-10),PKG-05,DEL-05-01;DEL-05-04,OBJ-004,B1,FALSE,
+SOW-064,IN,"Append instructions, tool results, steering and follow-ups in order without rewriting earlier messages.",PRD:L266-L268 (D-11),PKG-05,DEL-04-02;DEL-05-01;DEL-05-04,OBJ-004,B1,FALSE,
+SOW-065,IN,Preserve the thread record through Pi compaction and expose compaction when inspecting reuse.,PRD:L268-L269 (D-11),PKG-05,DEL-05-01;DEL-05-03;DEL-05-04,OBJ-002;OBJ-004,B1,FALSE,
+SOW-066,IN,"Show usage in T3 for every worker inference request within each turn, including total, cached, fresh and output tokens.",PRD:L271-L275 (D-12),PKG-05,DEL-05-02;DEL-05-03;DEL-05-04,OBJ-004,B1,TRUE,Q5
+SOW-067,IN,Count each input token once with fresh input equal to total less cached input.,PRD:L274-L275 (D-12),PKG-05,DEL-05-02;DEL-05-03;DEL-05-04,OBJ-004,B1,FALSE,
+SOW-068,IN,Show time from worker inference request to first generated token separately from queue time.,PRD:L275-L277 (D-12),PKG-05,DEL-05-02;DEL-05-03;DEL-05-04,OBJ-004,B1,TRUE,Q5
+SOW-069,IN,Mark missing measurements unavailable.,PRD:L277 (D-12),PKG-05,DEL-05-02;DEL-05-03;DEL-05-04,OBJ-004,B1,FALSE,
+SOW-070,IN,"Allow full prefill from saved Pi context after eviction or inference restart, retaining brief, prior results, pending instructions and checks.",PRD:L279-L281 (D-13),PKG-05,DEL-04-02;DEL-05-01;DEL-05-04,OBJ-004,B1,FALSE,
+SOW-071,IN,Never repeat tool actions to rebuild cache and apply interruption rules before continuing interrupted work.,PRD:L281-L283 (D-13),PKG-05,DEL-02-05;DEL-04-02;DEL-05-01;DEL-05-04,OBJ-003;OBJ-004,B1,FALSE,
+SOW-072,IN,Deliver the T3 connection to Dispatch through MCP.,PRD:L292-L294,PKG-01,DEL-01-03;DEL-01-04;DEL-06-03,OBJ-001;OBJ-005,B1,FALSE,PRD:L340-L341
+SOW-073,IN,Deliver the Pro service using stock Pi via private RPC for local TASK sessions.,PRD:L287-L296,PKG-01,DEL-01-02;DEL-01-03;DEL-02-03;DEL-02-04;DEL-06-03,OBJ-001;OBJ-005,B1,FALSE,PRD:L340-L341
+SOW-074,IN,Use oMLX on the Pro for selected-model inference and prefix caching.,PRD:L294-L296,PKG-05,DEL-01-02;DEL-02-03;DEL-05-01;DEL-05-02;DEL-05-04,OBJ-001;OBJ-004,B1,FALSE,
+SOW-075,IN,"Provide operator guidance for local inspection, recovery, capacity reduction and rollback.",PRD:L340-L341,PKG-06,DEL-06-04,OBJ-005,B1,FALSE,
+SOW-076,IN,Preserve access to existing evidence.,PRD:L341-L342,PKG-06,DEL-06-01;DEL-06-02;DEL-06-03;DEL-06-04,OBJ-005,B1,TRUE,Q4
+SOW-077,IN,Preserve the synthetic regression exercise.,PRD:L342,PKG-06,DEL-02-02;DEL-06-01;DEL-06-02;DEL-06-03;DEL-06-04,OBJ-005,B1,FALSE,
+SOW-078,IN,Resolve existing caller compatibility before replacing the installed service.,PRD:L342-L343,PKG-06,DEL-01-03;DEL-06-01;DEL-06-03;DEL-06-04,OBJ-005,B1,TRUE,Q4
+SOW-079,IN,"Validate the practitioner's ability to recover, diagnose and correct an unseen synthetic assignment in T3 and identify the decision and its evidence.",PRD:L345-L350,PKG-03,DEL-03-04,OBJ-002,B1,FALSE,
+SOW-080,IN,Compare time and steps to a checked contribution against direct Pi use.,PRD:L345-L347,PKG-03,DEL-03-04,OBJ-002,B1,FALSE,
+SOW-081,IN,"Measure cache reuse, fresh prefill and time to first token on representative threads alone and sharing local inference with a Pi caller, including long responses and simultaneous jobs.",PRD:L358,PKG-05,DEL-05-04,OBJ-003;OBJ-004,B1,TRUE,Q3
+SOW-082,OUT,Per-task clearance.,PRD:L52-L55,PKG-01,,,B1,FALSE,
+SOW-083,OUT,A separate permission system for individual conversations.,PRD:L52-L55,PKG-01,,,B1,FALSE,
+SOW-084,OUT,A new filesystem sandbox.,PRD:L52-L55,PKG-01,,,B1,FALSE,
+SOW-085,OUT,Required integration with a particular professional application.,PRD:L298-L300,PKG-06,,,B1,FALSE,
+SOW-086,OUT,Replacing T3.,PRD:L300-L301,PKG-01,,,B1,FALSE,
+SOW-087,OUT,Supporting additional control environments.,PRD:L300-L301,PKG-01,,,B1,FALSE,
+SOW-088,OUT,Building a workflow engine.,PRD:L300-L301,PKG-06,,,B1,FALSE,
+SOW-089,OUT,Phase 3.,PRD:L301,PKG-06,,,B1,FALSE,
+SOW-090,OUT,Dispatch selecting skills.,PRD:L301-L303,PKG-01,,,B1,FALSE,
+SOW-091,OUT,Dispatch defining agent profiles.,PRD:L301-L303,PKG-01,,,B1,FALSE,
+SOW-092,OUT,Dispatch assessing professional judgment.,PRD:L301-L303,PKG-03,,,B1,FALSE,
+SOW-093,TBD,Exact way the owner expresses per-assignment choices and sets project defaults.,PRD:L356,PKG-01,,,B1,TRUE,Q1
+SOW-094,TBD,"Retention periods for finding, reading and resuming work.",PRD:L357,PKG-03,,,B1,TRUE,Q2
+SOW-095,TBD,Service targets and operating limits for representative workloads.,PRD:L358,PKG-02,,,B1,TRUE,Q3
+SOW-096,IN,"On completion make the full answer, checks, partial work and unchecked matters visible.",PRD:L248 (D-09),PKG-03,DEL-03-01;DEL-03-03;DEL-04-03,OBJ-002;OBJ-003,B1,FALSE,
+SOW-097,IN,On failure or cancellation show the reason and outstanding effects to check before commissioning new work.,PRD:L249 (D-09),PKG-02,DEL-02-04;DEL-02-05;DEL-04-03,OBJ-003,B1,FALSE,

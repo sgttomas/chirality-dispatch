@@ -1,0 +1,26 @@
+DeliverableID,PackageID,ContextEnvelope,Risk,RecommendedAction,Notes
+DEL-01-01,PKG-01,M,Resolving defaults too early changes retry identity,Use two policies with the same request,Resolve the pair only for a new request. A retry uses the original receipt.
+DEL-01-02,PKG-01,L,"One launch spans Pi flags, isolated context and streamed output",Inspect the actual loopback body and RPC state,Examine one fresh session. Leave continuation and interaction to PKG-04.
+DEL-01-03,PKG-01,L,One public contract crosses authentication and service composition,Drive the same operations from both scopes,"Limit the first endpoint to assignment and answer recovery, using existing lifecycle results."
+DEL-01-04,PKG-01,M,A lost reply can look like a new request,Interrupt both submission and retrieval,Hold the server reply fixed while changing transport failures.
+DEL-01-05,PKG-01,L,"One materials case combines local files, skill eligibility and a question",Use a missing revision beside an independent comparison,Check one supplied method and one missing source. The project chooses the method.
+DEL-02-01,PKG-02,M,Eligibility can starve other projects,Generate sustained and incompatible arrivals,Check the pure rule on snapshots without opening the store.
+DEL-02-02,PKG-02,L,One transaction must preserve old keys and distinguish capacity from receipt,Race connections and reopen before promotion,Bound this to receipt and promotion. Exercise the same invariant on both database connections.
+DEL-02-03,PKG-02,L,Attribution across a process group and inference activity determines release,Vary receipts independently of child exit,Use one process group and a synthetic peer. Leave scheduling to the capacity rule.
+DEL-02-04,PKG-02,L,"One state machine crosses queue, execution and drain",Advance time and crash between transitions,"Drive one job through start, timeout and drain using attributed exit facts."
+DEL-02-05,PKG-02,L,Operation identity crosses the Pi tool hook and durable receipt,Lose one of two independent tool receipts,Exercise a single interruption between two tool outcomes. Other controls remain fixed.
+DEL-03-01,PKG-03,M,A second size limit can silently lose text,Round-trip the last qualification through reopen,Compare append and reopen on one transcript without serving pages.
+DEL-03-02,PKG-03,L,"One reconnect crosses ordering, access and paging",Compare two independent cursors with a fixed transcript,Use one long transcript with independent readers. Leave correction semantics separate.
+DEL-03-03,PKG-03,M,A correction may obscure the original,Compare two conflicting contributions side by side,Bind two answers to their own turns and checks.
+DEL-03-04,PKG-03,M,A rehearsed brief hides handoff costs,Have the practitioner explain a decision from the evidence,One unseen task with two caller setups and a direct comparison.
+DEL-04-01,PKG-04,L,One race spans durable intent and live delivery,Hold unrelated operations fixed and race two callers,One active turn and two competing callers. Leave new jobs to continuation.
+DEL-04-02,PKG-04,L,Continuation links two durable identities and one Pi context,Vary the parent and resume one fixed transcript,One predecessor and its possible successor. Exercise compatibility apart from cache reuse.
+DEL-04-03,PKG-04,L,A single wait spans a client timeout and independent server activity,Disconnect at every visible state,Use an existing event stream and vary only the observer lifetime.
+DEL-05-01,PKG-05,M,A new process can reorder tools,Compare repeated request bodies and changed tools,Hold the client and store fixed while changing one input to prompt construction.
+DEL-05-02,PKG-05,L,One request can have retries and missing usage,Reconcile raw synthetic frames with each observation,Compare one worker turn with multiple attempts before presenting the data.
+DEL-05-03,PKG-05,M,Totals may mask a missing request,Read a mixed turn and compare each attempt,Use a fixed request sequence and vary only presence and display.
+DEL-05-04,PKG-05,L,"One controlled campaign must isolate load, prefill and restart effects",Keep model loaded for hit and miss pairs and separate restarts,One representative workload with controlled changes. Leave implementation fixes outside this trial.
+DEL-06-01,PKG-06,M,A new fixture could silently replace old expectations,Generate with E1 and keep expected observations fixed,Freeze only synthetic expectations reproducible from the existing proof.
+DEL-06-02,PKG-06,L,Historical readers and held claims share a database,Inspect a copy before and after reconciliation,One historical record set and one held claim. Leave rollout policy to turnover.
+DEL-06-03,PKG-06,M,Additive discovery can still break callers,Exercise old and new registrations independently,Compare the same synthetic exercise on the two proposed routes.
+DEL-06-04,PKG-06,M,Rollback can lose newer work,Rehearse with held jobs and paired backups,One disposable rehearsal with reduced capacity and evidence preserved.
