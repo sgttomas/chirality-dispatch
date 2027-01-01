@@ -1,5 +1,17 @@
 id: DEL-02-02
 name: Durable claim
+code_paths:
+  - src/admission.ts
+  - src/ledger.ts
+  - src/journal/tasks.ts
+  - src/register.ts
+  - scripts/bench.ts
+checks:
+  - test/claims.test.ts
+  - test/legacy.test.ts
+  - test/admission.test.ts
+  - test/contract.test.ts
+  - test/turns.test.ts
 needs:
   - from: DEL-01-01
     condition: "The resolved IF-05 result keeps the caller’s omission and override choices distinct from the effective model and effort held through promotion."

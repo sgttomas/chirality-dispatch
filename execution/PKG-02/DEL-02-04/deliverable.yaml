@@ -1,5 +1,17 @@
 id: DEL-02-04
 name: Job execution
+code_paths:
+  - src/dispatch.ts
+  - src/pressure.ts
+  - src/admission.ts
+  - src/ledger.ts
+checks:
+  - test/lifecycle.test.ts
+  - test/admission.test.ts
+  - test/restart.test.ts
+  - test/withdrawal.test.ts
+  - test/turns.test.ts
+  - test/first-return.test.ts
 needs:
   - from: DEL-02-02
     condition: "Recovered claims distinguish unsent, queued and possibly executed jobs. A promotion supplies original choices, one reservation and the authorized project identity."

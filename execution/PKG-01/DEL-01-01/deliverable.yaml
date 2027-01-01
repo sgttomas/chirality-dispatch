@@ -1,5 +1,9 @@
 id: DEL-01-01
 name: Owner choices
+code_paths:
+  - src/brief/index.ts
+checks:
+  - test/brief.test.ts
 needs:
   - from: external:owner-project-policy
     condition: "Explicit defaults for each omitted field and the permitted combinations distinguish missing from forbidden choices. Use synthetic tables until the owner settles Q1 controls."

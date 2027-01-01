@@ -1,5 +1,12 @@
 id: DEL-03-01
 name: Lossless return
+code_paths:
+  - src/journal/tasks.ts
+  - src/ledger.ts
+checks:
+  - test/history.test.ts
+  - test/first-return.test.ts
+  - test/task-service.test.ts
 needs:
   - from: DEL-01-02
     condition: "Use independent expected worker events, including the long Unicode tail, stop cause, operation, compaction and attempt examples, to challenge the second truncation point."

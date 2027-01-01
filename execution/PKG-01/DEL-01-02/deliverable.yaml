@@ -1,5 +1,14 @@
 id: DEL-01-02
 name: Independent worker
+code_paths:
+  - src/pi/*.ts
+  - src/pi-runner.ts
+  - src/lookup.ts
+  - test/task-pi-control.ts
+checks:
+  - test/task-pi.test.ts
+  - test/pi.test.ts
+  - test/first-return.test.ts
 needs:
   - from: DEL-01-01
     condition: "IF-05 supplies the authorized effective pair and isolated instructions with explicit project tools for the request and startup comparison."

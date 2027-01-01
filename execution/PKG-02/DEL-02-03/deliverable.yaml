@@ -1,5 +1,19 @@
 id: DEL-02-03
 name: Worker lifetime
+code_paths:
+  - src/activity.ts
+  - src/inference/*.ts
+  - src/worker.ts
+  - src/supervision/*.ts
+  - src/lookup.ts
+  - src/pi-runner.ts
+  - src/pi/extension.ts
+  - test/supervision-control.ts
+checks:
+  - test/supervision.test.ts
+  - test/crash.test.ts
+  - test/withdrawal.test.ts
+  - test/task-pi.test.ts
 needs:
   - from: DEL-01-02
     condition: "The MOD-08 launch checks effective provider settings separately from agent retries and reports the selected pair, session identity and ordered events over IPC. Recheck any changed settings under IF-34."

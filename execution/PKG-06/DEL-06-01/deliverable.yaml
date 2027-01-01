@@ -1,5 +1,12 @@
 id: DEL-06-01
 name: Proof compatibility baseline
+code_paths:
+  - test/legacy.ts
+  - test/legacy.test.ts
+checks:
+  - test/legacy.test.ts
+  - test/interactive.test.ts
+  - test/mcp.test.ts
 needs:
   - from: doc:README.md#try-it-in-t3-code
     condition: "Use the documented six-tool catalogue, modes, scopes and expected counts to compare both proof transports."

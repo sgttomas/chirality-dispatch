@@ -1,5 +1,12 @@
 id: DEL-01-04
 name: Caller recovery
+code_paths:
+  - scripts/connection/*.ts
+  - docs/first-return.md
+checks:
+  - test/bridge.test.ts
+  - test/first-return.test.ts
+  - test/legacy.test.ts
 needs:
   - from: DEL-01-03
     condition: "IF-20 returns scoped durable identities, conflict, consent handling and exact result pages under a stable project connection."
