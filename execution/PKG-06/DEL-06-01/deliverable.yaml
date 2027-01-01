@@ -1,0 +1,45 @@
+id: DEL-06-01
+name: Proof compatibility baseline
+needs:
+  - from: doc:README.md#try-it-in-t3-code
+    condition: "Use the documented six-tool catalogue, modes, scopes and expected counts to compare both proof transports."
+    when: "Before fixing the caller baseline"
+  - from: doc:docs/contract.md#synthetic-acceptance-exercise
+    condition: "Use the four records and independent exact-set verification rules to construct valid, omitted and corrupt results."
+    when: "When establishing known answers"
+  - from: doc:docs/phase2.md#acceptance-contract
+    condition: "Preserve prior messages, scoped choices, separate effects and omissions of unchecked categories in a disposable session."
+    when: "For interactive and simulated cases"
+  - from: doc:test/interactive.test.ts
+    condition: "Use a deterministic isolated Pi session to obtain old-format examples suitable for reopening independently of a live service."
+    when: "For P"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"
+  - from: doc:scripts/stdio-proof.ts
+    condition: "Use the closed six-operation list and expected lookup counts as an independent legacy caller."
+    when: "At proof discovery"
+  - from: doc:scripts/interactive.ts
+    condition: "Keep the fixed question, steering, follow-up and withdrawal cases with the original checked category semantics."
+    when: "At interactive readback"
+  - from: doc:scripts/prove.ts
+    condition: "Use the separately scoped clients and lost-reply control to challenge duplicate admission and unauthorized disclosure."
+    when: "For proof caller recovery"
+  - from: doc:test/admission.test.ts
+    condition: "Use separate disposable connections, controlled competition, pressure, receipt and elapsed-time cases. Extend with independently counted effects and launches where the case requires them."
+    when: "For A"
+  - from: doc:test/restart.test.ts
+    condition: "Reopen only synthetic state and compare against pre-interruption job and claim identities without replay."
+    when: "For A after restart"
+  - from: doc:test/withdrawal.test.ts
+    condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
+    when: "For A on withdrawal"
+  - from: external:pi-runtime
+    condition: "Run locked stock Pi in an isolated temporary session with a synthetic response stream to produce the prior-format control and saved history."
+    when: "When creating P baseline records"
+  - from: doc:test/pi.test.ts
+    condition: "Use the captured inline and lookup streams and known tool lists to compare the two proof modes independently of the interactive session."
+    when: "When fixing P expectations for earlier callers"

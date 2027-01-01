@@ -8,6 +8,13 @@ T3 Code. [PR #1](https://github.com/sgttomas/chirality-dispatch/pull/1)
 records acceptance of the complete PRD at `3acbfd9`. Its original draft
 heading remains part of the accepted text.
 
+[PR #3](https://github.com/sgttomas/chirality-dispatch/pull/3) records
+acceptance of the [division of work](execution/_Decomposition/Decomposition.md)
+with both audit corrections. The [product structure](execution/PRODUCT_STRUCTURE.md)
+describes the target. Find a contribution in the
+[register](execution/_Decomposition/Deliverables.csv) and follow the
+[query guide](AGENTS.md#query-guide) to its scope and inputs.
+
 The instructions below apply to the synthetic proof. It returns verified
 counts and keeps worker answers on the Pro. Full thread access and
 free-form assignments remain product requirements.
@@ -79,6 +86,38 @@ DISPATCH_SLOW_PROOF=1 node --test test/pi.test.ts
 
 The optional final command exercises a model response delayed by 61 seconds.
 See [operations](docs/operations.md) for the live checks.
+
+## Check the setup
+
+From the repository root use Git, zsh, Python 3.12+ with PyYAML, the
+[verified Library](AGENTS.md#library-selection) and the Node dependencies
+installed above. These local comparisons leave the hosted workflow unchanged.
+
+```sh
+export CHIRALITY_LIBRARY="${CHIRALITY_LIBRARY:-$HOME/dev/chirality-library-releases/library-v5.4.0}"
+python3 -B tools/check_entry.py
+python3 -B tools/check_setup.py
+python3 -B tools/test_setup.py
+python3 -B tools/check_activation.py
+python3 -B tools/test_activation.py
+```
+
+The setup check compares the full register with local scopes, checklists,
+declarations and order. Inspect the actual verification entries, evidence and
+conditions separately. To derive an individual review checklist, run
+
+```sh
+python3 -B "$CHIRALITY_LIBRARY/tools/scope_of_work/derive_review_checklist.py" \
+  execution/PKG-02/DEL-02-03/ScopeOfWork.md
+```
+
+The activation check reads current contents at Git-tracked paths. Stage new
+files before checking. It compares ownership, static TypeScript references,
+test discovery, comment hygiene and workflow step purposes. It allows
+identified proof departures under Q7. Review dynamic calls, SQL, configuration,
+comment meaning and actual caller behaviour separately. The controls exercise
+wrong results in memory. Keep native comparison, practitioner validation and
+representative load measurement separate from the loopback suite.
 
 ## Design
 

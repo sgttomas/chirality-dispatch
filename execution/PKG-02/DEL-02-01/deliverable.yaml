@@ -1,0 +1,12 @@
+id: DEL-02-01
+name: Capacity decision
+needs:
+  - from: doc:docs/PRD.md#control-across-conversations
+    condition: "The queue opt-out, active and waiting bounds, compatibility, disjoint progress and cross-project fairness cases define the expected results for generated snapshots."
+    when: "For admission decisions"
+  - from: doc:test/admission.test.ts
+    condition: "Supply competing projects and simulated occupancy snapshots. Treat proof priorities and numerical limits as test inputs only."
+    when: "For fixture comparison"
+  - from: external:operating-limits
+    condition: "Use the operator’s representative measurements and owner-set limits under Q3. Synthetic bounds suffice for comparing the decision rule."
+    when: "When applying policy to real load"

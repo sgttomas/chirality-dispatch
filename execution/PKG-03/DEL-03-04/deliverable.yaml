@@ -1,0 +1,39 @@
+id: DEL-03-04
+name: Practitioner comparison
+needs:
+  - from: DEL-01-05
+    condition: "The worker receives the eligible method and materials and distinguishes a missing revision from independently checkable content."
+    when: "For each caller’s comparison"
+  - from: DEL-03-03
+    condition: "Retrieve the original and revised work, linked tool evidence, source revisions, changed files and outstanding checks from T3."
+    when: "Before assessing usefulness"
+  - from: DEL-04-03
+    condition: "An observer can wait, disconnect, reconnect and distinguish questions, completion, missing observations and cleanup without initiating work."
+    when: "Before the practitioner trial"
+  - from: DEL-04-01
+    condition: "An intended direction has evidence of receipt on its own turn, distinct from an enqueue acknowledgement."
+    when: "When answering and redirecting"
+  - from: DEL-04-02
+    condition: "The job is new but the worker continues the selected session with original evidence retained."
+    when: "When requesting the correction"
+  - from: DEL-03-02
+    condition: "The second conversation can find the thread by brief without a copied ID, compare it to the session and read only new activity."
+    when: "When reconnecting in V"
+  - from: external:practitioner
+    condition: "Provide an unseen synthetic comparison, direct Pi baseline and opportunity to observe time, steps and the decision informed. Preserve the case for later measurement without counting the repeat as unseen."
+    when: "At hint 12 under Q8"
+  - from: DEL-01-01
+    condition: "Use the full omission and permission cases and the unsupported-pair controls to check both caller paths refuse invalid combinations."
+    when: "For the OBJ-001 repeat"
+  - from: DEL-02-02
+    condition: "A reopened frozen receipt after a change to both defaults lets the practitioner distinguish the selected original pair from new owner settings."
+    when: "For the OBJ-001 retry comparison"
+  - from: doc:docs/PRD.md#first-trial-on-the-pro
+    condition: "The known trial distinguishes superseded text, precise sources, the amendment, conditional conflict and affected dates without loading the entire collection."
+    when: "For the V timing comparison"
+  - from: external:native-environment
+    condition: "Owner and operator supply an authorized separate T3 project, isolated Pro service and workspace, identified builds, permitted local pair and read-only synthetic brief. Check project visibility, reconnect and native retrieval limits first."
+    when: "For H before native comparison under Q6 and Q8"
+  - from: external:caller-comparison
+    condition: "Practitioner and project provide the two permitted T3 providers, versioned eligible skill, fixed local choices, brief and synthetic amendments. The direct Pi baseline covers the initial unseen trial. Preserve the same inputs for the later measured correction."
+    when: "When using V"

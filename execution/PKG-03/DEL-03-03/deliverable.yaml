@@ -1,0 +1,15 @@
+id: DEL-03-03
+name: Examine a correction
+needs:
+  - from: DEL-03-02
+    condition: "Ordered selective reads expose complete tool results, worker messages and reported errors without changing the prompt."
+    when: "Before tracing a finding"
+  - from: DEL-04-02
+    condition: "Both contributions and their turns remain identifiable across a correction so each citation can resolve to its original revision."
+    when: "Before extending MOD-10"
+  - from: DEL-04-02
+    condition: "The existing scoped follow-up route identifies the correction job and thread without conflating it with the original result."
+    when: "Before extending MOD-12"
+  - from: doc:docs/PRD.md#first-trial-on-the-pro
+    condition: "Make independent synthetic revisions, a conditional finding, a misleading citation and a correction with an explicit unchecked remainder."
+    when: "For M"

@@ -1,0 +1,48 @@
+id: DEL-01-04
+name: Caller recovery
+needs:
+  - from: DEL-01-03
+    condition: "IF-20 returns scoped durable identities, conflict, consent handling and exact result pages under a stable project connection."
+    when: "Before issuing or recovering work"
+  - from: DEL-01-03
+    condition: "Use the service registration example with its supported settings and separate proof route so both ends use matching parameters."
+    when: "When writing the registration example"
+  - from: external:t3-project
+    condition: "Confirm the selected T3 build supports the existing project command, scope and recovery expectations across provider and shim reconnects."
+    when: "Before native reliance under Q6"
+  - from: DEL-01-02
+    condition: "An independent worker verifies the intended pair and emits complete text without caller history for the timing comparison."
+    when: "At the first native comparison after hint 6"
+  - from: DEL-02-02
+    condition: "A durable job and thread survive a lost acknowledgement with the original selections."
+    when: "At the first native comparison"
+  - from: DEL-02-03
+    condition: "Attributable worker exit and independent cleanup observations support safe recovery after disconnect. Confirm IF-35 command support on the selected host."
+    when: "At the first native comparison"
+  - from: DEL-02-04
+    condition: "Job progress and terminal state survive client timeout and a change to defaults without an extra launch."
+    when: "At the first native comparison"
+  - from: DEL-03-01
+    condition: "The preserved answer includes the worker’s last qualification after reopen, as measured against the full stream."
+    when: "At the first native comparison"
+  - from: doc:docs/PRD.md#what-the-caller-needs-back
+    condition: "Use the two specified passages and the common-submission qualification as the independent basis for checking the returned answer."
+    when: "For the first end-to-end comparison"
+  - from: external:native-environment
+    condition: "Owner and operator supply an authorized separate T3 project, isolated Pro service and workspace, identified builds, permitted local pair and read-only synthetic brief. Check project visibility, reconnect and native retrieval limits first."
+    when: "For H before native comparison under Q6 and Q8"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"
+  - from: external:pi-runtime
+    condition: "Use locked stock Pi in an isolated temporary session with synthetic responses for the optional SDK comparison. Only H supports the native claim."
+    when: "When exercising P and C before the native demonstration"
+  - from: doc:test/pi.test.ts
+    condition: "Adapt the captured synthetic stream to supply a known long answer with a final qualification."
+    when: "For the first SDK comparison with P"
+  - from: doc:test/interactive.test.ts
+    condition: "Use the disposable session and reconnect sequence to compare recovery against the same worker turn."
+    when: "For SDK recovery before H is available"

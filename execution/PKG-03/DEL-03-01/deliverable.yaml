@@ -1,0 +1,18 @@
+id: DEL-03-01
+name: Lossless return
+needs:
+  - from: DEL-01-02
+    condition: "Use independent expected worker events, including the long Unicode tail, stop cause, operation, compaction and attempt examples, to challenge the second truncation point."
+    when: "For IPC round-trip comparison"
+  - from: DEL-02-02
+    condition: "The reopened job binds its scoped original input and evidence to a stable receipt, with legacy rows readable through schema evolution."
+    when: "Before extending MOD-06"
+  - from: doc:test/interactive.test.ts
+    condition: "Adapt the synthetic multi-turn sequence to compare ordered entries across reopen, including earlier and revised tool results."
+    when: "For P event sequences"
+  - from: external:pi-runtime
+    condition: "Use locked stock Pi in an isolated temporary session and synthetic stream when producing new event examples. Existing ordered examples suffice for a journal-only replay."
+    when: "When refreshing P inputs for the round-trip check"
+  - from: doc:test/pi.test.ts
+    condition: "Use captured tool and message boundaries to construct the independent long Unicode and interrupted response cases."
+    when: "When constructing P event examples for append and reopen"

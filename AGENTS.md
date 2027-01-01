@@ -17,6 +17,14 @@ Start with the [Agent 0 prompt](init-prompt.md). Dispatch Agent 0
 [PR #1](https://github.com/sgttomas/chirality-dispatch/pull/1) records the
 acceptance of `3acbfd9` and its integration at `12852c6`. The original
 draft heading remains part of the accepted text.
+The owner accepted the [decomposition](execution/_Decomposition/Decomposition.md)
+with both audit corrections at `56113a5`. [PR #3](https://github.com/sgttomas/chirality-dispatch/pull/3)
+records the decision and merge at `dfca373`. Preserve its four audited files,
+including the proposal labels. The setup basis includes IF-34, IF-35 and
+the correction comparison with both callers after usage reporting.
+Read the [product structure](execution/PRODUCT_STRUCTURE.md) and
+[query guide](#query-guide) before choosing work. Acceptance of this
+division does not authorize implementation or a native trial.
 The [running proof](README.md) supplies evidence. The owner decides
 product scope, acceptance, authority, risk, release and changes to those
 decisions. No other repository's grants apply here.
@@ -146,6 +154,12 @@ changes require focused regressions and the reviewer's own decisive
 comparison at the reviewed revision. Check affected consumers and
 interfaces. Keep live qualification separate. Report missing hosting or
 review evidence explicitly.
+In that same independent review, compare each affected interface with its
+`MustHold` in the [interface register](execution/PRODUCT_STRUCTURE.md#interface-register).
+Follow effects across boundaries, especially on project access, persisted
+identity and recovery, worker release, tool effects and numerical meaning.
+The [local setup comparisons](README.md#check-the-setup) supplement
+the existing review and hosted checks.
 
 ### Standing Git grant
 
@@ -189,20 +203,30 @@ complete.
 
 ## Query guide
 
-There is no accepted decomposition yet. Begin with the PRD for product
-intent and the proof documents, code, tests and actual callers for current
-behaviour. The scope and query directions below
-apply once Dispatch has accepted scopes and declarations under `execution/`.
-From this repository root with Git, both revisions, the verified Library,
-Python 3 and PyYAML, replace `DEL-01-01` with the registered identity.
+Find the contribution in the [register](execution/_Decomposition/Deliverables.csv).
+Use its numeric package and deliverable to read the local scope and inputs,
+for example [Worker lifetime](execution/PKG-02/DEL-02-03/ScopeOfWork.md)
+and its [declaration](execution/PKG-02/DEL-02-03/deliverable.yaml).
+Check the [allocation](execution/PRODUCT_STRUCTURE.md#allocation) and
+[open conditions](execution/_Decomposition/Decomposition.md#open-issues)
+against the operation you intend. From the repository root use Git with
+HEAD and both revisions available, Python 3, PyYAML and the verified
+Library selected above. Substitute the registered ID for other work.
 
 ```sh
-PYTHONPATH="$CHIRALITY_LIBRARY" python3 -B -m tools.deliverables --project . neighborhood DEL-01-01
+PYTHONPATH="$CHIRALITY_LIBRARY" python3 -B -m tools.deliverables --project . check
+PYTHONPATH="$CHIRALITY_LIBRARY" python3 -B -m tools.deliverables --project . neighborhood DEL-02-03
+PYTHONPATH="$CHIRALITY_LIBRARY" python3 -B -m tools.deliverables --project . impact DEL-02-03
 PYTHONPATH="$CHIRALITY_LIBRARY" python3 -B -m tools.deliverables --project . touches main...HEAD
 ```
 
-Queries cover declared relationships. Check actual uses and working edits
-separately. If unavailable or incomplete, state the gap and inspect sources.
+Queries read all project declarations. A source's presence does not
+establish suitability. Keep each use and trigger distinct. `touches`
+compares committed paths with localities and declared code paths.
+Setup makes no claim that target roots are implemented. Inspect unmapped
+files, actual proof callers, tests and working edits separately. If a
+query is unavailable or incomplete, state the gap and read the affected
+scopes, declarations and sources directly.
 
 ## How the work is organised
 

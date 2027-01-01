@@ -1,0 +1,30 @@
+id: DEL-02-03
+name: Worker lifetime
+needs:
+  - from: DEL-01-02
+    condition: "The MOD-08 launch checks effective provider settings separately from agent retries and reports the selected pair, session identity and ordered events over IPC. Recheck any changed settings under IF-34."
+    when: "Before supervising a launch"
+  - from: external:provider-attempts
+    condition: "Establish all attempts independently of header receipts, or demonstrate effective provider retries disabled and account for all original requests. Otherwise require independent drainage evidence after exit or hold. This condition precedes Q5 usage measurements."
+    when: "Before scoped release, including with active peers"
+  - from: external:omlx-activity
+    condition: "Obtain consistent per-model activity and request identity or independent idle evidence. Treat incomplete, duplicate or unbalanced evidence as insufficient for scoped release."
+    when: "When attributing cleanup"
+  - from: external:macos-pressure
+    condition: "Operator confirms command availability, bounded execution and pressure meanings on the chosen host. Use simulated levels, failures and stale samples for the local comparison under Q6."
+    when: "For IF-35 before native reliance"
+  - from: doc:test/pi.test.ts
+    condition: "Use an independent loopback attempt counter with a lost reply before headers, enabled and disabled retries, another successful request and a remaining peer."
+    when: "For P"
+  - from: doc:test/admission.test.ts
+    condition: "Use separate disposable connections, controlled competition, pressure, receipt and elapsed-time cases. Extend with independently counted effects and launches where the case requires them."
+    when: "For A"
+  - from: doc:test/withdrawal.test.ts
+    condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
+    when: "For A on withdrawal"
+  - from: external:pi-runtime
+    condition: "Use stock Pi at the selected lock and compatible model and settings schemas. Recheck actual session and event semantics on a pin change."
+    when: "Before relying on RPC or extension behaviour"
+  - from: doc:test/interactive.test.ts
+    condition: "Use isolated temporary Pi sessions with controlled synthetic tool responses to observe a delayed exit and a continuing peer independently of the receipt list."
+    when: "When challenging attribution and abort with P"

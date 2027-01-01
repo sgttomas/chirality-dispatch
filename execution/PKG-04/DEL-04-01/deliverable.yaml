@@ -1,0 +1,33 @@
+id: DEL-04-01
+name: Direction delivery
+needs:
+  - from: DEL-02-05
+    condition: "Retain operation identity, admission and receipt alongside the direction record so stopping cannot lose an independently applied effect."
+    when: "Before extending MOD-06"
+  - from: DEL-02-05
+    condition: "Preserve the grant exchange and nested call identities while adding question and steering delivery."
+    when: "Before extending MOD-08"
+  - from: DEL-02-05
+    condition: "Supervised IPC can carry the intended turn’s control and receipt signals through withdrawal without converting a late result to success."
+    when: "Before extending MOD-09"
+  - from: DEL-02-05
+    condition: "The lifecycle accounts for a granted operation independently of job cancellation while a direction races the worker."
+    when: "Before extending MOD-11"
+  - from: DEL-03-02
+    condition: "Use scoped discovery and the ordered transcript to identify the exact target and compare control delivery with worker observations."
+    when: "Before extending MOD-12"
+  - from: doc:test/interactive.test.ts
+    condition: "Supply an isolated waiting Pi session with controllable responses. Vary conflicting and expired answers at the question boundary."
+    when: "For P"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"
+  - from: doc:test/pi.test.ts
+    condition: "Use the isolated captured provider stream, varying ordered inputs and process lifetime without actual inference."
+    when: "For P across worker turns"
+  - from: external:pi-runtime
+    condition: "Use stock Pi at the selected lock and compatible model and settings schemas. Recheck actual session and event semantics on a pin change."
+    when: "Before relying on RPC or extension behaviour"

@@ -1,0 +1,36 @@
+id: DEL-06-03
+name: Caller transition
+needs:
+  - from: DEL-05-03
+    condition: "The final usage view preserves selective inspection and per-attempt details across the scoped connection alongside earlier operations."
+    when: "Before comparing the complete TASK surface"
+  - from: DEL-06-01
+    condition: "Compare exact discovery, denied scope, both transports and expected counts against the independently captured baseline."
+    when: "When checking proof compatibility"
+  - from: DEL-06-02
+    condition: "Local readers reproduce disposable earlier evidence and distinguish held claims from resolved changes."
+    when: "Before proposing replacement"
+  - from: DEL-01-04
+    condition: "An existing invocation remains usable and pending submissions are recoverable without a new job."
+    when: "When comparing caller registration"
+  - from: external:installed-consumers
+    condition: "Operator inventories actual registrations, versions, callers, historical storage and evidence formats. Unexamined or incompatible uses hold replacement."
+    when: "Before recommending a transition under Q4"
+  - from: DEL-05-03
+    condition: "Extend the final scoped usage retrieval case last in the MOD-12 writer sequence while retaining the earlier caller expectations."
+    when: "If a common caller harness changes after the usage work"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"
+  - from: doc:scripts/stdio-proof.ts
+    condition: "Use the closed six-operation list and expected lookup counts as an independent legacy caller."
+    when: "At proof discovery"
+  - from: doc:scripts/interactive.ts
+    condition: "Keep the fixed question, steering, follow-up and withdrawal cases with the original checked category semantics."
+    when: "At interactive readback"
+  - from: doc:scripts/prove.ts
+    condition: "Use the separately scoped clients and lost-reply control to challenge duplicate admission and unauthorized disclosure."
+    when: "For proof caller recovery"

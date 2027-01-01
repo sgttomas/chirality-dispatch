@@ -1,0 +1,30 @@
+id: DEL-04-03
+name: Waiting and progress
+needs:
+  - from: DEL-01-05
+    condition: "Use the materials question and the continuing independent comparison as distinct sources of wait events."
+    when: "Before extending MOD-11"
+  - from: DEL-02-03
+    condition: "Attributable observations include elapsed and missing states. A missing sample cannot attest to inactivity."
+    when: "When showing resource activity"
+  - from: DEL-03-02
+    condition: "Preserve independent client read positions on disconnect and reconnect while adding waiting."
+    when: "Before extending MOD-13"
+  - from: DEL-03-03
+    condition: "A terminal view can distinguish original and corrected answers, unchecked changes and separate evidence details."
+    when: "Before extending MOD-10"
+  - from: DEL-03-03
+    condition: "Extend the evidence detail route without putting long tool output into routine status."
+    when: "Before extending MOD-12"
+  - from: DEL-04-02
+    condition: "A new job and retained parent events have distinct ordered identities to avoid waking on the wrong answer."
+    when: "When observing a continued thread"
+  - from: DEL-02-04
+    condition: "The job and deadlines continue independently and expose expiry, withdrawal, cleanup and outstanding effects."
+    when: "When a client stops waiting"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"

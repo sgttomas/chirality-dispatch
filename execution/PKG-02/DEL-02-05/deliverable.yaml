@@ -1,0 +1,39 @@
+id: DEL-02-05
+name: Effect accounting
+needs:
+  - from: DEL-02-03
+    condition: "Launch and receipt events are attributed to a worker and turn even when a reply is lost. Preserve the delivery path while adding the operation exchange."
+    when: "Before extending MOD-08"
+  - from: DEL-02-03
+    condition: "Use independent exit and drainage facts to interrupt the worker without treating process exit as the result of a tool operation."
+    when: "Before extending MOD-09"
+  - from: DEL-02-04
+    condition: "The journal retains holds and reasons across interruption and restart so separate operation records can join the right job."
+    when: "Before extending MOD-06"
+  - from: DEL-02-04
+    condition: "Ordered withdrawal suppresses late success but still admits evidence about outstanding operations."
+    when: "Before extending MOD-11"
+  - from: external:tool-evidence
+    condition: "The operator and project identify observable admission, individual and nested call identities and independent effect evidence for that tool. Keep unknowns held if a receipt cannot settle the outcome."
+    when: "Before relying on a supported mutation under Q9"
+  - from: doc:test/turns.test.ts
+    condition: "Use marker interruption cases as controls and extend to two separate calls with only one missing receipt. Absence in the mock table cannot settle an external write."
+    when: "For the simulated comparison"
+  - from: doc:test/admission.test.ts
+    condition: "Use separate disposable connections, controlled competition, pressure, receipt and elapsed-time cases. Extend with independently counted effects and launches where the case requires them."
+    when: "For A"
+  - from: doc:test/restart.test.ts
+    condition: "Reopen only synthetic state and compare against pre-interruption job and claim identities without replay."
+    when: "For A after restart"
+  - from: doc:test/withdrawal.test.ts
+    condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
+    when: "For A on withdrawal"
+  - from: external:pi-runtime
+    condition: "Use the locked stock Pi extension hooks in an isolated temporary session with a synthetic response stream. Preserve distinct parent and nested call identities through admission and withdrawal."
+    when: "Before exercising P tool grants under IF-30"
+  - from: doc:test/pi.test.ts
+    condition: "Extend the loopback request and tool-call stream with controlled parent and nested calls. The independent writer must see every mutation even if no grant or result is reported."
+    when: "When comparing the P call population with grants and writes"
+  - from: doc:test/interactive.test.ts
+    condition: "Adapt isolated session, cancellation and restart controls for two synthetic operations in one job. Withhold one receipt and compare effects independently of job success."
+    when: "When interrupting before or after admission in P"

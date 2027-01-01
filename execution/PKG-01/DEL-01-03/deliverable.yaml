@@ -1,0 +1,27 @@
+id: DEL-01-03
+name: Project entry
+needs:
+  - from: DEL-02-04
+    condition: "Use IF-19 receipt, recovery, shutdown and decline-to-queue behaviour so transport failure never determines job lifetime."
+    when: "Before exposing job operations"
+  - from: DEL-03-01
+    condition: "Read only client, project and record-kind authorized events and exact terminal text through IF-10, including the incomplete state."
+    when: "Before serving status and answers"
+  - from: DEL-06-01
+    condition: "The prior operation inventory and denied calls distinguish exact proof discovery from the TASK catalogue on the same service."
+    when: "When enabling the new route"
+  - from: DEL-06-01
+    condition: "Extend the baseline cases without replacing their independent expectations before subsequent service writers use them."
+    when: "If the shared caller harness needs editing"
+  - from: external:project-connection
+    condition: "Trusted connection settings identify client and project separately and include the authorized workspace and tool configuration. Q1 presentation and installed compatibility under Q4 remain open."
+    when: "When binding either caller"
+  - from: doc:scripts/install-mac.sh
+    condition: "Compare the service invocation with the installer entry and example configuration before moving any entry point."
+    when: "For startup compatibility"
+  - from: doc:test/mcp.test.ts
+    condition: "Use isolated authenticated transports with both shared and denied connections. Extend the scoped reconnect fixture with the operation and caller cases under examination."
+    when: "For the C comparison"
+  - from: doc:scripts/client.ts
+    condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
+    when: "For C transport checks"

@@ -25,7 +25,7 @@ git fetch origin refs/heads/main:refs/remotes/origin/main &&
   git rev-list --left-right --count HEAD...origin/main &&
   git diff --stat HEAD origin/main -- init-prompt.md AGENTS.md CLAUDE.md README.md \
     .github/workflows/checks.yml tools/check_entry.py docs/PRD.md docs/contract.md docs/qualification.md \
-    docs/phase2.md docs/phase4.md docs/operations.md
+    docs/phase2.md docs/phase4.md docs/operations.md execution/ tools/
 ```
 
 Counts give ahead then behind. After a successful fetch, if off main and local
@@ -37,7 +37,10 @@ remote currency unverified. Compare local branch and working edits with that
 basis, including any proposed PRD. Keep proposals distinct from accepted work.
 
 Read AGENTS.md, README.md, the proof contract and qualification, the Phase 2
-and 4 amendments and any PRD. Inspect changed instructions before use. Verify
+and 4 amendments and the accepted PRD. Check the accepted decomposition
+and both audit corrections against PR #3. Read execution/PRODUCT_STRUCTURE.md
+and use the AGENTS.md query guide for affected scopes and inputs. Distinguish
+the accepted design from the running proof. Inspect changed instructions before use. Verify
 the selected Library as directed in AGENTS.md and read its Framework and
 `agents/AGENT_HELP_HUMAN.md`. Act as HELP_HUMAN, Dispatch Agent 0. Load other
 roles and skills from that same source as needed.

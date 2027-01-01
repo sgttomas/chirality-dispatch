@@ -1,0 +1,24 @@
+id: DEL-05-02
+name: Request observations
+needs:
+  - from: DEL-02-03
+    condition: "Retain the attribution and pressure observations and the independent server count, including a lost header, so usage cannot stand in for cleanup."
+    when: "Before extending MOD-07"
+  - from: DEL-04-01
+    condition: "Preserve ordered question, delivery and stop signals while forwarding typed observations across the same supervised channel."
+    when: "Before extending MOD-09"
+  - from: DEL-05-01
+    condition: "The compatible, deliberately changed and compacted request sequences distinguish fresh prefill from continuation and supply compaction events."
+    when: "Before extending MOD-08"
+  - from: doc:test/pi.test.ts
+    condition: "Extend the controlled stream with raw usage, known request and first generated token instants, empty frames and unmatched attempts. Count attempts independently of adapter callbacks."
+    when: "For P and synthetic U"
+  - from: external:inference-evidence
+    condition: "Operator verifies field presence, provider accounting, retry identity and timing for the selected versions under Q5. Preserve missing observations explicitly."
+    when: "Before reporting real request data"
+  - from: external:pi-runtime
+    condition: "Use the locked stock Pi provider and extension in an isolated temporary session with a synthetic response stream. Compare independent attempts to the provider events."
+    when: "When generating U from P"
+  - from: doc:test/interactive.test.ts
+    condition: "Extend the isolated multi-request tool sequence so one turn includes separate attempts with distinct timing and usage availability."
+    when: "When checking turn association in synthetic U"

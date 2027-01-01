@@ -1,0 +1,21 @@
+id: DEL-05-01
+name: Prefix and recovery
+needs:
+  - from: DEL-01-05
+    condition: "Use the selected method, ordered project tools and intended rules as a stable starting context, with an explicit material change for the negative case."
+    when: "Before extending MOD-08"
+  - from: DEL-04-02
+    condition: "A compatible successor resumes the intended session and prior evidence. Incompatible and interrupted cases remain distinguishable from a new turn."
+    when: "Before exercising reuse"
+  - from: doc:test/interactive.test.ts
+    condition: "Use the proof recheck that removes the tool as a changed-definition control. Supply a separate compatible turn with unchanged definitions."
+    when: "For P prefix controls"
+  - from: external:rendered-tokens
+    condition: "Operator supplies the applied template and ordered token evidence under Q5. Until available, qualify the structural comparison as request-body only."
+    when: "Before interpreting a request prefix as actual token reuse"
+  - from: doc:test/pi.test.ts
+    condition: "Use the isolated captured provider stream, varying ordered inputs and process lifetime without actual inference."
+    when: "For P across worker turns"
+  - from: external:pi-runtime
+    condition: "Use stock Pi at the selected lock and compatible model and settings schemas. Recheck actual session and event semantics on a pin change."
+    when: "Before relying on RPC or extension behaviour"

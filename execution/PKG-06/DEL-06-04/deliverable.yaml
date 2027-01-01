@@ -1,0 +1,33 @@
+id: DEL-06-04
+name: Operator turnover
+needs:
+  - from: DEL-01-04
+    condition: "The caller registration example binds the correct scoped endpoint and supports recovery without exposing credentials."
+    when: "When reconciling operator guidance"
+  - from: DEL-01-03
+    condition: "Match the service settings and invocation example to the client example and supported legacy configuration."
+    when: "When reconciling operator guidance"
+  - from: DEL-06-02
+    condition: "Use local rechecking and reconciliation commands that preserve the original outcome and refuse uncertain release."
+    when: "Before exercising inspection and recovery"
+  - from: DEL-06-03
+    condition: "The matrix identifies supported registrations and formats and outstanding compatibility gaps that rule out replacement."
+    when: "When choosing a rollback path"
+  - from: DEL-06-01
+    condition: "Earlier synthetic caller controls, known evidence and a paired session supply the comparison after a safe disposable restore."
+    when: "Before testing the restored exercise"
+  - from: doc:docs/operations.md#capacity-rollback
+    condition: "Preserve existing queued and held work, account for intervening evidence and test smaller limits without overwriting later work."
+    when: "When rehearsing turnover"
+  - from: external:retention-agreement
+    condition: "Owner and operator establish find, read and resume horizons and the state needed for each. Disposable examples cannot establish a real retention period."
+    when: "Before relying on turnover under Q2"
+  - from: doc:test/admission.test.ts
+    condition: "Use separate disposable connections, controlled competition, pressure, receipt and elapsed-time cases. Extend with independently counted effects and launches where the case requires them."
+    when: "For A"
+  - from: doc:test/restart.test.ts
+    condition: "Reopen only synthetic state and compare against pre-interruption job and claim identities without replay."
+    when: "For A after restart"
+  - from: doc:test/withdrawal.test.ts
+    condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
+    when: "For A on withdrawal"

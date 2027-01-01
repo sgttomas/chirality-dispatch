@@ -1,0 +1,39 @@
+id: DEL-04-02
+name: Same-thread continuation
+needs:
+  - from: DEL-03-02
+    condition: "The retained history and current session availability are separately observable by the scoped caller after restart."
+    when: "Before extending MOD-10"
+  - from: DEL-04-01
+    condition: "Durable direction disposition identifies the winning instruction and turn before a successor is committed."
+    when: "Before extending MOD-06"
+  - from: DEL-04-01
+    condition: "Use the observed ordered questions, answers and steering when restoring the Pi context and checking for pending instructions."
+    when: "Before extending MOD-08"
+  - from: DEL-04-01
+    condition: "Preserve serialization of competing, stale and late commands when assigning a new successor."
+    when: "Before extending MOD-11"
+  - from: DEL-04-01
+    condition: "The authenticated route distinguishes intended turn and instruction identity so continuation cannot silently replace a rejected command."
+    when: "Before extending MOD-12"
+  - from: DEL-01-02
+    condition: "Inspect the scoped binding and effective IF-34 provider, model, effort, retry and compaction settings before resuming."
+    when: "When reopening Pi"
+  - from: DEL-01-04
+    condition: "The bridge can distinguish pending attempts from intentional new work and recover a specific key across restart."
+    when: "When recovery follows a lost successor reply"
+  - from: DEL-02-02
+    condition: "Compare scoped input including predecessor and choices and recover the frozen pair before resolving current defaults."
+    when: "At successor admission"
+  - from: external:session-retention
+    condition: "The operator and owner set the resumable horizon under Q2. Handle missing and expired sessions independently of a retained answer."
+    when: "Before relying on resume duration"
+  - from: doc:test/pi.test.ts
+    condition: "Use the isolated captured provider stream, varying ordered inputs and process lifetime without actual inference."
+    when: "For P across worker turns"
+  - from: doc:test/interactive.test.ts
+    condition: "An isolated stored Pi session with a known earlier tool result allows continuation and missing-context comparisons."
+    when: "Before session recovery"
+  - from: external:pi-runtime
+    condition: "Use stock Pi at the selected lock and compatible model and settings schemas. Recheck actual session and event semantics on a pin change."
+    when: "Before relying on RPC or extension behaviour"

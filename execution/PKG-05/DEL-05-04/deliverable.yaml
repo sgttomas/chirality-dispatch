@@ -1,0 +1,48 @@
+id: DEL-05-04
+name: Reuse and capacity trial
+needs:
+  - from: DEL-02-05
+    condition: "The operation journal and independent writer identify every completed or unresolved tool action and preserve unknowns on restart."
+    when: "Before checking interruption and replay"
+  - from: DEL-03-04
+    condition: "Use the prior V case, source versions, brief, eligible method, amendment, selected pair and expected change to the plan. Treat this as a measurement repeat."
+    when: "When repeating the correction at hint 14"
+  - from: DEL-05-01
+    condition: "Obtain the ordered compatible and changed inputs and independent history for checking rendered prefix differences and lossless continuation."
+    when: "For resume, compaction, eviction and restart"
+  - from: DEL-05-03
+    condition: "T3 exposes each request, its availability, token counts and time to first generated token alongside compaction and separately from queue time."
+    when: "Before either measured comparison"
+  - from: DEL-05-02
+    condition: "Use the calibrated known frames and timing schedule to check arithmetic before comparing real inference observations."
+    when: "For U and independent reconciliation"
+  - from: external:operator-measurements
+    condition: "Operator provides independently attributable attempts, rendered token sequences, first generated token instants, cache residency and input and output counts. Hold affected claims if missing."
+    when: "Before interpreting native U under Q5"
+  - from: external:operating-trial
+    condition: "Arrange representative threads alone and sharing inference with a Pi caller, concurrent disjoint jobs, long replies and isolated pressure, wake, eviction and restart cases. Keep these conditions separate from the caller comparison."
+    when: "For R under Q3, Q5 and Q8"
+  - from: DEL-02-04
+    condition: "Compare durable receipts, queue, claim and execution transitions with the independently submitted population, including wake deadlines and holds."
+    when: "When evaluating shared load"
+  - from: DEL-02-03
+    condition: "Pressure and attempt observations must distinguish uncertain attribution from a genuine peer, including after wake. Keep the claim held unless independent evidence settles drainage."
+    when: "Before interpreting cleanup in R"
+  - from: DEL-02-02
+    condition: "Retain the original choices and one claim through a lost reply, a default change and delayed admission."
+    when: "When repeating the contention case across wake"
+  - from: DEL-04-01
+    condition: "Use observed direction delivery, expiry and withdrawal at a question boundary without starting another turn."
+    when: "At the interruption comparison under OBJ-003"
+  - from: DEL-04-02
+    condition: "Reopen the compatible session without rewriting earlier tool results and distinguish the new correction job from a retry."
+    when: "For the measured correction"
+  - from: DEL-03-02
+    condition: "Find the intended TASK by brief, retrieve the cited tool result and compare the complete answer after disconnect without triggering a turn."
+    when: "When reconnecting with the second caller conversation"
+  - from: external:native-environment
+    condition: "Owner and operator supply an authorized separate T3 project, isolated Pro service and workspace, identified builds, permitted local pair and read-only synthetic brief. Check project visibility, reconnect and native retrieval limits first."
+    when: "For H before native comparison under Q6 and Q8"
+  - from: external:caller-comparison
+    condition: "Practitioner and project provide the two permitted T3 providers, versioned eligible skill, fixed local choices, brief and synthetic amendments. The direct Pi baseline covers the initial unseen trial. Preserve the same inputs for the later measured correction."
+    when: "When using V"
