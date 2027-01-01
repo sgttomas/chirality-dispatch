@@ -42,7 +42,7 @@ Give each compatible follow-up a new job and resume only the intended saved sess
 
 - **VER-001** — Executable check — Race two conversations on the same expected predecessor and drop the winning acknowledgement. Restart the caller bridge and retry the pending successor after both defaults change. Change the parent, model and effort separately under its key. Check one winning transition, original selections on delayed start and no extra launch on stale input.
 
-- **VER-002** — Executable check — Restart each process independently in P. Hold session and pair fixed, vary provider and agent retry and compaction overrides separately, and compare actual settings, request attempts and compaction behaviour on resume against IF-34 before trusting continuation. Remove or swap a session between inspection and launch, change compatibility and try an unrelated scope. Verify zero prompts on refusal, a readable original and a fresh session only on explicit new intent. Compare declared tool names, schemas and order at resume and exercise a required change independently of the compatible case.
+- **VER-002** — Executable check — Restart each process independently in P. Hold session and pair fixed, vary provider and agent retry and compaction overrides separately, and compare actual settings, request attempts and compaction behaviour on resume against IF-34. Compare tool names, schemas and order on compatible resume and after a required change. Independently remove or swap a session between inspection and launch, change the workspace or request an incompatible selection, one cause at a time. Match the explanation received by the authorized T3 caller to the injected cause without exposing unrelated session details. Reject absent, generic or incorrect reasons. Verify zero prompts and no replacement on refusal, a readable original and a fresh start only by explicit caller choice. With a foreign scope require denial without revealing session existence, details or the underlying cause.
 
 - **VER-003** — Executable check — Resume a compatible session in a new process with the cache absent. Compare ordered messages with the original transcript and an independent tool-call count. Repeat with an unresolved operation. Require the correction to use prior evidence and the interrupted case to stay held without replay.
 
@@ -55,5 +55,5 @@ Preserve continuity only when the earlier context is actually compatible.
 | Output | Objective refs | Requirement/claim refs | Acceptance refs | Verification refs | Evidence expectation |
 |---|---|---|---|---|---|
 | OUT-001 | OBJ-001, OBJ-002, OBJ-003, OBJ-004 | REQ-001 | AC-001 | VER-001 | Parent, thread and job sequence versus requests |
-| OUT-001 | OBJ-001, OBJ-002, OBJ-005 | REQ-002 | AC-002 | VER-002 | Inspection, recheck and actual session identity |
+| OUT-001 | OBJ-001, OBJ-002, OBJ-005 | REQ-002 | AC-002 | VER-002 | Injected causes versus authorized explanations, foreign denial, effective settings, session identity, prompt counts and fresh-start choice |
 | OUT-001 | OBJ-002, OBJ-003, OBJ-004 | REQ-003 | AC-003 | VER-003 | Prompt sequence and independent action totals |

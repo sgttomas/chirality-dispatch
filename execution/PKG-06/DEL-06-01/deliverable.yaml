@@ -37,3 +37,9 @@ needs:
   - from: doc:test/withdrawal.test.ts
     condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
     when: "For A on withdrawal"
+  - from: external:pi-runtime
+    condition: "Run locked stock Pi in an isolated temporary session with a synthetic response stream to produce the prior-format control and saved history."
+    when: "When creating P baseline records"
+  - from: doc:test/pi.test.ts
+    condition: "Use the captured inline and lookup streams and known tool lists to compare the two proof modes independently of the interactive session."
+    when: "When fixing P expectations for earlier callers"

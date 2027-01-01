@@ -19,3 +19,12 @@ needs:
   - from: external:project-method
     condition: "Caller or project supplies a versioned TASK-eligible method, its resources, authorized workspace and synthetic revision pair. Use a rejected method and an independent passage as controls."
     when: "For M"
+  - from: external:pi-runtime
+    condition: "Run the locked stock Pi in an isolated temporary session with the intended project tools and a synthetic response stream. Keep unrelated context out."
+    when: "Before testing M materials through P"
+  - from: doc:test/pi.test.ts
+    condition: "Adapt the loopback capture to compare the actual worker request, eligible method resources and tool declarations with the selected revision."
+    when: "When checking supplied and rejected methods"
+  - from: doc:test/interactive.test.ts
+    condition: "Extend the isolated tool exchange to withhold a revision or tool, observe the missing-input question and compare the independent passage and answer."
+    when: "When exercising partial progress and clarification in P"

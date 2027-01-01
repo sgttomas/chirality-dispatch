@@ -37,3 +37,12 @@ needs:
   - from: doc:scripts/client.ts
     condition: "Use the SDK client against disposable endpoints for the appropriate HTTPS and project stdio comparisons, keeping the native caller claim separate."
     when: "For C transport checks"
+  - from: external:pi-runtime
+    condition: "Use locked stock Pi in an isolated temporary session with synthetic responses for the optional SDK comparison. Only H supports the native claim."
+    when: "When exercising P and C before the native demonstration"
+  - from: doc:test/pi.test.ts
+    condition: "Adapt the captured synthetic stream to supply a known long answer with a final qualification."
+    when: "For the first SDK comparison with P"
+  - from: doc:test/interactive.test.ts
+    condition: "Use the disposable session and reconnect sequence to compare recovery against the same worker turn."
+    when: "For SDK recovery before H is available"

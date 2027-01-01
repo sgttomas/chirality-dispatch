@@ -16,3 +16,9 @@ needs:
   - from: external:inference-evidence
     condition: "Operator verifies field presence, provider accounting, retry identity and timing for the selected versions under Q5. Preserve missing observations explicitly."
     when: "Before reporting real request data"
+  - from: external:pi-runtime
+    condition: "Use the locked stock Pi provider and extension in an isolated temporary session with a synthetic response stream. Compare independent attempts to the provider events."
+    when: "When generating U from P"
+  - from: doc:test/interactive.test.ts
+    condition: "Extend the isolated multi-request tool sequence so one turn includes separate attempts with distinct timing and usage availability."
+    when: "When checking turn association in synthetic U"

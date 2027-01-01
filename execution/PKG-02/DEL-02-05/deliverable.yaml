@@ -28,3 +28,12 @@ needs:
   - from: doc:test/withdrawal.test.ts
     condition: "Use controllable stream interruption and an independently observed drain to distinguish late results from safe cleanup."
     when: "For A on withdrawal"
+  - from: external:pi-runtime
+    condition: "Use the locked stock Pi extension hooks in an isolated temporary session with a synthetic response stream. Preserve distinct parent and nested call identities through admission and withdrawal."
+    when: "Before exercising P tool grants under IF-30"
+  - from: doc:test/pi.test.ts
+    condition: "Extend the loopback request and tool-call stream with controlled parent and nested calls. The independent writer must see every mutation even if no grant or result is reported."
+    when: "When comparing the P call population with grants and writes"
+  - from: doc:test/interactive.test.ts
+    condition: "Adapt isolated session, cancellation and restart controls for two synthetic operations in one job. Withhold one receipt and compare effects independently of job success."
+    when: "When interrupting before or after admission in P"

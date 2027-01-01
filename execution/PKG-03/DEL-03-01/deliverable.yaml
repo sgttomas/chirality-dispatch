@@ -10,3 +10,9 @@ needs:
   - from: doc:test/interactive.test.ts
     condition: "Adapt the synthetic multi-turn sequence to compare ordered entries across reopen, including earlier and revised tool results."
     when: "For P event sequences"
+  - from: external:pi-runtime
+    condition: "Use locked stock Pi in an isolated temporary session and synthetic stream when producing new event examples. Existing ordered examples suffice for a journal-only replay."
+    when: "When refreshing P inputs for the round-trip check"
+  - from: doc:test/pi.test.ts
+    condition: "Use captured tool and message boundaries to construct the independent long Unicode and interrupted response cases."
+    when: "When constructing P event examples for append and reopen"

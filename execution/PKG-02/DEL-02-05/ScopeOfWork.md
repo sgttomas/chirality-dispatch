@@ -40,7 +40,7 @@ Bind each operation to a job, turn and tool call, including nested calls. The op
 
 Record operation admission before mutation and retain independent outcomes after withdrawal. Use the [examination inputs](../../_Decomposition/Decomposition.md#examination-and-integrated-path) and [local needs](deliverable.yaml).
 
-- **VER-001** — Executable check — Interpose an independently observed synthetic writer behind the Pi extension. Pause before and after grant, race cancellation, use stale and nested identities and fail the grant commit. Require zero committed grants and zero writes for refused, stale, cancelled-before-grant and failed-commit cases. For eligible calls match each committed grant to one later write for the exact identity, distinguishing nested calls.
+- **VER-001** — Executable check — In P, enumerate intended calls independently and capture all synthetic mutations at the writer, including nested calls. Compare both populations with durable grant commits by job, turn and exact tool-call identity. Match each grant to one eligible call. For each eligible call run to completion require one commit followed by one write. For every observed write in every case require its own unique earlier commit. Reject orphan, premature, duplicate and misattributed writes or grants. Challenge a granted parent followed by its write and an ungranted nested write, then grant each separately as a positive control. Race cancellation on either side of the grant. Require zero commits and writes on refusal, stale turn, pre-grant cancellation or failed commit. Interrupt admitted calls just before and just after mutation and allow at most one write per grant. A grant alone cannot prove completion. Keep missing outcomes unknown until independently resolved.
 
 - **VER-002** — Executable check — Run two mutations in one job, cancel after admission and withhold only the second receipt. Kill the worker, restart and request recovery. Require applied and unknown to remain distinct, a visible reason and local referral, no extra writes, no late success and no release until independently reconciled.
 
@@ -54,6 +54,6 @@ Make withdrawal effective without hiding or repeating an admitted change.
 
 | Output | Objective refs | Requirement/claim refs | Acceptance refs | Verification refs | Evidence expectation |
 |---|---|---|---|---|---|
-| OUT-001 | OBJ-003 | REQ-001 | AC-001 | VER-001 | Ordered grants and actual writes |
+| OUT-001 | OBJ-003 | REQ-001 | AC-001 | VER-001 | Independent call and writer traces matched both ways to ordered grant commits, including nested identities and interrupted outcomes |
 | OUT-001 | OBJ-002, OBJ-003, OBJ-004, OBJ-005 | REQ-002 | AC-002 | VER-002 | Operation-by-operation accounting and restart comparison |
 | OUT-001 | OBJ-003, OBJ-004 | REQ-003 | AC-003 | VER-003 | Per-kind grounds and unresolved cases |

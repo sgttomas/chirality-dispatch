@@ -25,3 +25,6 @@ needs:
   - from: external:pi-runtime
     condition: "Use stock Pi at the selected lock and compatible model and settings schemas. Recheck actual session and event semantics on a pin change."
     when: "Before relying on RPC or extension behaviour"
+  - from: doc:test/interactive.test.ts
+    condition: "Use isolated temporary Pi sessions with controlled synthetic tool responses to observe a delayed exit and a continuing peer independently of the receipt list."
+    when: "When challenging attribution and abort with P"

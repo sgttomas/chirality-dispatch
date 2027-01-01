@@ -148,7 +148,10 @@ def hygiene(comments):
 
 def warrants(workflow, scripts):
     jobs = yaml.safe_load(workflow)["jobs"]
-    steps = jobs.get("checks", {}).get("steps", [])
+    job = jobs.get("checks", {})
+    steps = job.get("steps", [])
+    if any(item.get("if", True) is not True for item in [job, *steps]):
+        yield f"{WORKFLOW} job or step no longer unconditionally scheduled"
     keys = [s["uses"].partition("@")[0] if "uses" in s else s["run"].strip() for s in steps]
     for i, key in enumerate(keys):
         if key.endswith("\npython3 -B tools/check_entry.py"):

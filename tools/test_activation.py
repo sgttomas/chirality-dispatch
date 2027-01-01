@@ -70,6 +70,15 @@ class Activation(unittest.TestCase):
         narrower = self.scripts | {"test": "node --test test/pi.test.ts"}
         self.assertTrue(list(check.warrants(self.workflow, narrower)))
 
+    def test_inactive_check_keeps_command_text(self):
+        for marker, indent in (("run: npm test", "        "), ("runs-on: ubuntu-latest", "    ")):
+            with self.subTest(marker=marker):
+                conditional = self.workflow.replace(marker, f"if: false\n{indent}{marker}")
+                self.assertIn("run: npm test", conditional)
+                self.assertTrue(list(check.warrants(conditional, self.scripts)))
+                enabled = conditional.replace("if: false", "if: true")
+                self.assertFalse(list(check.warrants(enabled, self.scripts)))
+
     def test_weaker_comparisons_let_the_same_errors_pass(self):
         paths = {"src/activity.ts", "src/worker.ts"}
         forbidden = [("src/activity.ts", "src/worker.ts", "import")]
