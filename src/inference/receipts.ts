@@ -2,6 +2,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
+const requestId = z.uuid().toLowerCase();
+
 function append(line: string) {
   appendFileSync(join(process.env.HOME!, 'requests'), line + '\n', { mode: 0o600 });
 }
@@ -9,7 +11,7 @@ export function requestStarted() {
   append('start');
 }
 export function requestReceived(id: string) {
-  append(z.uuid().safeParse(id).success ? id : 'missing');
+  append(requestId.safeParse(id).data ?? 'missing');
 }
 
 export function receipts(dir: string): string[] | undefined {
@@ -21,12 +23,7 @@ export function receipts(dir: string): string[] | undefined {
     const ids: string[] = [];
     for (let i = 0; i < rows.length; i += 2) {
       if (rows[i] !== 'start') return;
-      ids.push(
-        z
-          .uuid()
-          .parse(rows[i + 1])
-          .toLowerCase(),
-      );
+      ids.push(requestId.parse(rows[i + 1]));
     }
     if (new Set(ids).size === ids.length) return ids;
   } catch {

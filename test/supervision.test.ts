@@ -1,0 +1,456 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { spawn, fork } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type RequestListener, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { inspect, inspectMemory, receipts } from '../src/activity.ts';
+import { systemPressure } from '../src/inference/pressure.ts';
+import type { TaskLaunch } from '../src/pi/protocol.ts';
+import { taskEvents } from '../src/supervision/events.ts';
+import { drain } from '../src/supervision/drain.ts';
+import { taskExecutor, type LocalModel, type TaskEvent } from '../src/worker.ts';
+
+test(
+  'only a timely successful sysctl observation supplies a known pressure level',
+  { timeout: 5000 },
+  async () => {
+    for (const stdout of ['1\n', '2', '4\n', '0', '3', '8', '2.0', '4 invalid', '1\n1', '']) {
+      const level = await systemPressure('darwin', async (path, args, options) => {
+        assert.equal(path, '/usr/sbin/sysctl');
+        assert.deepEqual(args, ['-n', 'kern.memorystatus_vm_pressure_level']);
+        assert.equal(options.timeout, 1000);
+        assert.equal(options.killSignal, 'SIGKILL');
+        return { stdout };
+      });
+      assert.equal(level, ['1\n', '2', '4\n'].includes(stdout) ? Number(stdout) : 0);
+    }
+    for (const code of [1, 'ENOENT', 'ETIMEDOUT'])
+      assert.equal(
+        await systemPressure('darwin', async () => {
+          throw Object.assign(Error(), { code, stdout: '1\n' });
+        }),
+        0,
+      );
+    for (const elapsed of [1001, -1]) {
+      let now = 0;
+      assert.equal(
+        await systemPressure(
+          'darwin',
+          async () => {
+            now += elapsed;
+            return { stdout: '1' };
+          },
+          () => now,
+        ),
+        0,
+      );
+    }
+    assert.equal(await systemPressure('linux', async () => ({ stdout: '1' })), 0);
+    assert.equal(await systemPressure('darwin', () => new Promise(() => {})), 0);
+  },
+);
+
+function scratch(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'test-drain-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+async function serve(t: TestContext, handler: RequestListener) {
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  return { model: 'assigned', baseUrl: 'http://127.0.0.1:' + address.port + '/v1', apiKey: 'test' };
+}
+
+const memory = { current_bytes: 24, soft_bytes: 64, pressure_level: 'ok' };
+function activity(ids: string[], key = 'generating') {
+  return {
+    id: 'assigned',
+    is_loading: false,
+    active_requests: key === 'waiting' ? 0 : ids.length,
+    waiting_requests: key === 'waiting' ? ids.length : 0,
+    waiting: [],
+    generating: [],
+    prefilling: [],
+    [key]: ids.map((request_id) => ({ request_id })),
+  };
+}
+function reply(res: ServerResponse, models: unknown[]) {
+  res.end(JSON.stringify({ active_models: { models, memory_pressure: memory } }));
+}
+function status(res: ServerResponse, active_requests: number) {
+  res.end(JSON.stringify({ active_requests, waiting_requests: 0, models_loading: 0 }));
+}
+
+test('drain requires group exit, complete launch evidence and consecutive exclusions on the right model', async (t) => {
+  const home = scratch(t);
+  const id = randomUUID(),
+    peer = randomUUID();
+  let models: unknown[] = [];
+  let sample = 0,
+    late = false,
+    blocked = true;
+  const local = await serve(t, (req, res) => {
+    if (req.url === '/api/status') return status(res, Number(blocked));
+    sample++;
+    reply(res, late && sample > 1 ? [activity([id, peer])] : models);
+  });
+  const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  await once(child, 'spawn');
+  const pid = child.pid!;
+  t.after(() => {
+    if (child.signalCode === null && child.exitCode === null) child.kill();
+  });
+  const evidence = { ids: [id], retriesDisabled: true, cancelled: false, witnessed: new Set<string>() };
+  models = [activity([peer])];
+  assert.deepEqual(await drain(local, pid, evidence, 0), {
+    groupExited: false,
+    clean: false,
+    peers: 0,
+    proof: 'unknown',
+  });
+  const exit = once(child, 'exit');
+  child.kill();
+  await exit;
+  assert.throws(() => process.kill(-pid, 0), { code: 'ESRCH' });
+  for (const bad of [
+    [],
+    [{ ...activity([]), id: 'wrong' }],
+    [activity([]), activity([id])],
+    [{ ...activity([]), active_requests: 1 }],
+    [activity([peer, peer])],
+    [{ ...activity([peer]), waiting: [{ request_id: peer }], waiting_requests: 1 }],
+    [{ ...activity([]), is_loading: true }],
+    [{ id: 'assigned' }],
+  ]) {
+    models = bad;
+    assert.deepEqual(await inspectMemory(local), memory);
+    assert.equal(await inspect(local), undefined);
+    assert.equal((await drain(local, pid, evidence, 0)).clean, false);
+  }
+  for (const phase of ['waiting', 'prefilling', 'generating']) {
+    models = [activity([id, peer], phase)];
+    assert.equal((await drain(local, pid, evidence, 200)).clean, false);
+  }
+  models = [activity([peer])];
+  sample = 0;
+  late = true;
+  assert.equal((await drain(local, pid, evidence, 250)).clean, false);
+  assert.ok(sample >= 2);
+  late = false;
+  const valid = 'start\n' + id + '\n';
+  for (const invalid of [
+    '',
+    'start\n',
+    valid.trim(),
+    valid + 'start\n',
+    valid + valid,
+    valid + 'start\n' + id.toUpperCase() + '\n',
+  ]) {
+    writeFileSync(join(home, 'requests'), invalid);
+    const ids = receipts(home);
+    assert.equal(ids, undefined);
+    assert.equal((await drain(local, pid, { ...evidence, ids }, 0)).clean, false);
+  }
+  const cancelled = { ...evidence, cancelled: true };
+  assert.equal((await drain(local, pid, cancelled, 200)).clean, false);
+  cancelled.witnessed.add(id);
+  assert.deepEqual(await drain(local, pid, cancelled, 2000), {
+    clean: true,
+    groupExited: true,
+    proof: 'requests',
+    peers: 1,
+  });
+  blocked = false;
+  models = [activity([])];
+  assert.equal((await drain(local, pid, { ...evidence, ids: undefined }, 2000)).proof, 'idle');
+});
+
+function assignment(local: LocalModel, workspace: string): TaskLaunch {
+  return {
+    ...local,
+    sessionDir: join(workspace, 'session'),
+    thread: randomUUID(),
+    launch: randomUUID(),
+    job: randomUUID(),
+    turn: 1,
+    brief: {
+      model: local.model,
+      effort: 'low',
+      tools: ['read'],
+      duties: 'Read the requested source.',
+      rules: 'No writes.',
+      workspace,
+      input: { brief: 'Read A.txt, then give your answer.' },
+    },
+  };
+}
+
+function stream(res: ServerResponse, id: string, tool: boolean) {
+  const delta = tool
+    ? {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call_read',
+            type: 'function',
+            function: { name: 'read', arguments: '{"path":"A.txt"}' },
+          },
+        ],
+      }
+    : { role: 'assistant', content: 'The complete answer.' };
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': id });
+  for (const choice of [
+    { delta, finish_reason: null },
+    { delta: {}, finish_reason: tool ? 'tool_calls' : 'stop' },
+  ])
+    res.write(
+      'data: ' +
+        JSON.stringify({
+          id: 'chatcmpl-test',
+          object: 'chat.completion.chunk',
+          created: 1,
+          model: 'assigned',
+          choices: [{ index: 0, ...choice }],
+        }) +
+        '\n\n',
+    );
+  res.end('data: [DONE]\n\n');
+}
+
+test(
+  'a headerless request still running beside a peer invalidates balanced receipts under provider retries',
+  { timeout: 45000 },
+  async (t) => {
+    const peer = randomUUID();
+    let attempts: string[] = [];
+    let lost: string | undefined;
+    let pending: ServerResponse | undefined;
+    let failFirst = true;
+    const local = await serve(t, async (req, res) => {
+      const running = [...(pending ? [peer] : []), ...(lost ? [lost] : [])];
+      if (req.url === '/api/status') return status(res, running.length);
+      if (req.url === '/admin/api/activity') return reply(res, [activity(running)]);
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      if (JSON.parse(body).user === 'peer') {
+        pending = res;
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': peer });
+        res.write(': peer\n\n');
+        return;
+      }
+      const id = randomUUID();
+      attempts.push(id);
+      if (failFirst && attempts.length === 1) {
+        lost = id;
+        req.socket.destroy();
+        return;
+      }
+      stream(res, id, attempts.length === (failFirst ? 2 : 1));
+    });
+    const response = await fetch(local.baseUrl + '/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'assigned', user: 'peer', messages: [], stream: true }),
+    });
+    assert.equal(response.headers.get('x-omlx-request-id'), peer);
+    for (const retries of [1, 0]) {
+      attempts = [];
+      const home = scratch(t),
+        workspace = scratch(t);
+      writeFileSync(join(workspace, 'A.txt'), 'Original source');
+      const task = assignment(local, workspace);
+      const child = fork(new URL('./supervision-control.ts', import.meta.url), [], {
+        cwd: home,
+        detached: true,
+        execArgv: [],
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        env: { HOME: home, TMPDIR: home, PATH: dirname(process.execPath) + ':/usr/bin:/bin' },
+      });
+      const pid = child.pid!;
+      const exit = once(child, 'close');
+      t.after(() => {
+        if (child.exitCode === null && child.signalCode === null) process.kill(-pid, 'SIGKILL');
+      });
+      const checked = once(child, 'message');
+      child.send({ task, retries });
+      const [result] = await Promise.race([checked, exit]);
+      assert.deepEqual(result, { verified: retries === 0 });
+      assert.equal(attempts.length, 0);
+      child.send('exercise');
+      assert.deepEqual(await exit, [0, null]);
+      assert.throws(() => process.kill(-pid, 0), { code: 'ESRCH' });
+      assert.equal(attempts.length, retries ? 3 : 1);
+      assert.equal(lost, attempts[0]);
+      assert.deepEqual((await inspect(local))?.ids, new Set([peer, lost]));
+      const ids = receipts(home);
+      assert.deepEqual(ids, retries ? attempts.slice(1) : undefined);
+      const evidence = {
+        ids,
+        retriesDisabled: result.verified,
+        cancelled: false,
+        witnessed: new Set<string>(),
+      };
+      assert.equal((await drain(local, pid, evidence, 400)).clean, false);
+      if (retries)
+        assert.equal(
+          (await drain(local, pid, { ...evidence, retriesDisabled: true }, 2000)).proof,
+          'requests',
+        );
+      lost = undefined;
+    }
+    failFirst = false;
+    attempts = [];
+    const state = scratch(t),
+      workspace = scratch(t);
+    writeFileSync(join(workspace, 'A.txt'), 'Original source');
+    const job = assignment(local, workspace);
+    const events: TaskEvent[] = [];
+    let launched = 0;
+    const result = await taskExecutor({ ...local, model: 'different' }, state)(
+      job,
+      AbortSignal.timeout(15000),
+      (kind, detail) => {
+        if (kind === 'event') events.push(detail as TaskEvent);
+        if (kind === 'launch') launched = (detail as { pid: number }).pid;
+      },
+    );
+    assert.ok(launched > 1);
+    assert.throws(() => process.kill(-launched, 0), { code: 'ESRCH' });
+    assert.equal(attempts.length, 2);
+    assert.equal(result.proof, 'requests');
+    assert.equal(result.groupExited, true);
+    assert.equal(result.answer, 'The complete answer.');
+    assert.equal(result.stop, 'stop');
+    assert.deepEqual((await inspect(local))?.ids, new Set([peer]));
+    assert.deepEqual(
+      events.map((e) => e.kind),
+      [
+        'session',
+        'message',
+        'attempt',
+        'attempt',
+        'message',
+        'tool_call',
+        'operation',
+        'tool_result',
+        'attempt',
+        'attempt',
+        'message',
+      ],
+    );
+    assert.deepEqual(
+      events.flatMap((e) =>
+        e.kind === 'attempt' && e.data.phase === 'response' ? [e.data.requestId] : [],
+      ),
+      attempts,
+    );
+    assert.deepEqual(
+      events.flatMap((e) => (e.kind === 'operation' ? [e.data] : [])),
+      [{ name: 'read', operation: 'call_read', effect: 'read' }],
+    );
+    assert.deepEqual(
+      events.flatMap((e) =>
+        e.kind === 'session' ? [[e.data.model, e.data.effort, e.data.providerRetries]] : [],
+      ),
+      [['assigned', 'low', 0]],
+    );
+    for (const [index, e] of events.entries()) {
+      assert.deepEqual(
+        [e.job, e.thread, e.turn, e.launch, e.sequence],
+        [job.job, job.thread, job.turn, job.launch, index + 1],
+      );
+    }
+    const forwarded: TaskEvent[] = [];
+    const relay = taskEvents(job, (e) => forwarded.push(e));
+    for (const e of events) relay.accept(e);
+    assert.equal(relay.attributed(attempts), true);
+    assert.equal(relay.attributed([attempts[1]!, attempts[0]!]), false);
+    const stamp = { job: job.job, thread: job.thread, launch: job.launch, turn: job.turn };
+    const compaction: TaskEvent = {
+      ...stamp,
+      sequence: events.length + 1,
+      origin: 'pi',
+      kind: 'compaction',
+      data: { phase: 'start', reason: 'threshold' },
+    };
+    for (const field of ['thread', 'launch', 'job', 'turn', 'sequence'])
+      assert.throws(() => relay.accept({ ...compaction, [field]: 'different' }));
+    relay.accept(compaction);
+    assert.deepEqual(forwarded, [...events, compaction]);
+    pending!.end('data: [DONE]\n\n');
+    await response.text();
+  },
+);
+
+test(
+  'withdrawal while the worker group is suspended waits for process and peer evidence',
+  { timeout: 30000 },
+  async (t) => {
+    const id = randomUUID(),
+      peer = randomUUID();
+    const observed = Promise.withResolvers<void>();
+    const disconnected = Promise.withResolvers<void>();
+    let active = true;
+    const local = await serve(t, async (req, res) => {
+      if (req.url === '/api/status') return status(res, active ? 2 : 1);
+      if (req.url === '/admin/api/activity') {
+        reply(res, [activity(active ? [id, peer] : [peer])]);
+        observed.resolve();
+        return;
+      }
+      for await (const _ of req) {
+      }
+      res.once('close', () => disconnected.resolve());
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': id });
+      res.write(': started\n\n');
+    });
+    const job = assignment(local, scratch(t));
+    const abort = new AbortController();
+    let pid = 0,
+      cleaned = false;
+    const running = taskExecutor(local, scratch(t))(
+      job,
+      AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
+      (kind, detail) => {
+        if (kind === 'launch') pid = (detail as { pid: number }).pid;
+        if (kind === 'cleanup') cleaned = true;
+      },
+    );
+    await observed.promise;
+    assert.ok(pid > 1);
+    process.kill(-pid, 'SIGSTOP');
+    try {
+      abort.abort();
+      await delay(120);
+      assert.equal(cleaned, false);
+      process.kill(-pid, 0);
+    } finally {
+      process.kill(-pid, 'SIGCONT');
+    }
+    await disconnected.promise;
+    await delay(120);
+    assert.equal(cleaned, false);
+    active = false;
+    const result = await running;
+    assert.equal(result.clean, true);
+    assert.equal(result.proof, 'requests');
+    assert.equal(result.stop, 'aborted');
+    assert.throws(() => process.kill(-pid, 0), { code: 'ESRCH' });
+  },
+);

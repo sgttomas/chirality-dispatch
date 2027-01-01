@@ -1,40 +1,66 @@
-import { inspect, receipts } from './activity.ts';
+import { idle, inspect, receipts, validateEndpoint, type LocalModel } from './activity.ts';
 import { fork } from 'node:child_process';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import type { Execute } from './dispatch.ts';
-import type { Outcome } from './ledger.ts';
-import type { Launch } from './pi-runner.ts';
-export type LocalModel = Omit<Launch, 'mode' | 'session'>;
+import type { Interaction, Launch, Order } from './pi-runner.ts';
+import type { TaskEvent, TaskLaunch, TaskOutcome } from './pi/protocol.ts';
+import { taskEvents } from './supervision/events.ts';
+import { drain, groupAlive } from './supervision/drain.ts';
 
-export async function idle(local: LocalModel) {
-  try {
-    const r = await fetch(new URL('/api/status', local.baseUrl), {
-      headers: { authorization: 'Bearer ' + local.apiKey },
-      redirect: 'error',
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!r.ok) return false;
-    const s = (await r.json()) as {
-      active_requests: number;
-      waiting_requests: number;
-      models_loading: number;
-    };
-    return s.active_requests === 0 && s.waiting_requests === 0 && s.models_loading === 0;
-  } catch {
-    return false;
-  }
+export { idle, type LocalModel, type TaskEvent };
+export type Outcome = TaskOutcome & {
+  clean: boolean;
+  groupExited?: boolean;
+  proof?: 'requests' | 'idle' | 'unknown';
+};
+type RecordEvent = (kind: string, detail?: unknown) => void;
+export type Execute = (
+  order: Order,
+  signal: AbortSignal,
+  record: RecordEvent,
+  interaction?: Interaction,
+) => Promise<Outcome>;
+type Assignment = Pick<TaskLaunch, 'launch' | 'thread' | 'job' | 'turn' | 'brief' | 'limits'>;
+export type ExecuteTask = (
+  task: Assignment,
+  signal: AbortSignal,
+  record: RecordEvent,
+) => Promise<Outcome>;
+
+export function piExecutor(local: LocalModel, stateDir?: string): Execute {
+  validateEndpoint(local);
+  return async (order, signal, event, interaction) => {
+    let session: Launch['session'];
+    if (interaction) {
+      if (!stateDir) throw Error('Session state required');
+      const t = interaction.turn;
+      const work = join(stateDir, 'sessions', t.root);
+      if (!t.parent) await mkdir(work, { recursive: true, mode: 0o700 });
+      session = { id: t.root, work, action: t.action, resume: !!t.parent };
+    }
+    return supervise({ ...local, mode: order.mode, session }, signal, event, interaction);
+  };
 }
-function groupAlive(pid: number) {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
+
+export function taskExecutor(local: LocalModel, stateDir: string): ExecuteTask {
+  validateEndpoint(local);
+  return async (task, signal, event) => {
+    const root = join(stateDir, 'sessions');
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    return supervise(
+      {
+        ...task,
+        ...local,
+        model: task.brief.model,
+        sessionDir: join(root, task.thread),
+      },
+      signal,
+      event,
+    );
+  };
 }
+
 function terminate(pid: number) {
   try {
     process.kill(-pid, 'SIGKILL');
@@ -42,46 +68,62 @@ function terminate(pid: number) {
     /* recheck before releasing */
   }
 }
-export function piExecutor(local: LocalModel, stateDir?: string): Execute {
-  if (!/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(local.baseUrl))
-    throw Error('Only loopback inference is supported');
-  return async (order, signal, event, interaction) => {
-    const dir = await mkdtemp(join(tmpdir(), 'dispatch-pi-'));
-    try {
-      let session: Launch['session'];
-      if (interaction) {
-        if (!stateDir) throw Error('Session state required');
-        const t = interaction.turn;
-        const work = join(stateDir, 'sessions', t.root);
-        if (!t.parent) await mkdir(work, { recursive: true, mode: 0o700 });
-        session = { id: t.root, work, action: t.action, resume: !!t.parent };
-      }
-      if (signal.aborted) return { clean: true };
-      const child = fork(new URL('./pi-runner.ts', import.meta.url), [], {
-        cwd: dir,
-        execArgv: [],
-        detached: true,
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-        env: {
-          PATH: dirname(process.execPath) + ':/usr/bin:/bin',
-          HOME: dir,
-          TMPDIR: dir,
-          LANG: 'en_US.UTF-8',
-          NO_COLOR: '1',
-        },
-      });
-      const pid = child.pid;
-      if (!pid) {
-        child.on('error', () => {});
-        return { clean: true, failure: 'worker_error' };
-      }
-      const stopped = new Promise<void>((resolve) => {
-        child.once('exit', () => resolve());
-      });
-      let outcome: Omit<Outcome, 'clean'> | undefined;
-      child.on('message', ({ kind, detail }: { kind: string; detail: any }) => {
+
+async function supervise(
+  input: Launch | TaskLaunch,
+  signal: AbortSignal,
+  event: RecordEvent,
+  interaction?: Interaction,
+): Promise<Outcome> {
+  const dir = await mkdtemp(join(tmpdir(), 'dispatch-pi-'));
+  try {
+    if (signal.aborted) return { clean: true };
+    const runner =
+      'brief' in input
+        ? new URL('./pi/run.ts', import.meta.url)
+        : new URL('./pi-runner.ts', import.meta.url);
+    const child = fork(runner, [], {
+      cwd: dir,
+      execArgv: [],
+      detached: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: {
+        PATH: dirname(process.execPath) + ':/usr/bin:/bin',
+        HOME: dir,
+        TMPDIR: dir,
+        LANG: 'en_US.UTF-8',
+        NO_COLOR: '1',
+      },
+    });
+    const pid = child.pid;
+    if (!pid) {
+      child.on('error', () => {});
+      return { clean: true, failure: 'worker_error' };
+    }
+    const stopped = new Promise<void>((resolve) => {
+      child.once('close', () => resolve());
+    });
+    let outcome: TaskOutcome | undefined;
+    let proofVerified = false;
+    let modelTurns = 0;
+    const events = 'brief' in input ? taskEvents(input, (detail) => event('event', detail)) : undefined;
+    let broken = false;
+    function fail() {
+      broken = true;
+      if (child.exitCode === null && child.signalCode === null) terminate(pid!);
+    }
+    child.on('error', fail);
+    child.on('message', ({ kind, detail }: { kind: string; detail: any }) => {
+      if (broken) return;
+      try {
+        if (outcome) throw Error('Event after result');
         if (kind === 'result') outcome = detail;
-        else if (
+        else if (events) {
+          if (kind !== 'event') throw Error('Unexpected worker event');
+          events.accept(detail);
+        } else if (kind === 'startup') {
+          proofVerified = detail.providerRetries === 0;
+        } else if (
           [
             'started',
             'tool',
@@ -93,86 +135,76 @@ export function piExecutor(local: LocalModel, stateDir?: string): Execute {
             'steer_queued',
             'steer_delivered',
           ].includes(kind)
-        )
+        ) {
+          if (kind === 'model_turn') modelTurns++;
           event(kind, detail);
-      });
-      child.on('error', () => {
-        if (child.exitCode === null && child.signalCode === null) terminate(pid);
-      });
-      let timer: NodeJS.Timeout | undefined;
-      const stop = () => {
-        if (child.connected) child.send('cancel', () => {});
-        timer = setTimeout(() => terminate(pid), 5000);
-      };
-      signal.addEventListener('abort', stop, { once: true });
-      event('launch', { pid, model: local.model, pi: '1.12.0', mode: order.mode });
+        }
+      } catch {
+        fail();
+      }
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const stop = () => {
+      if (child.connected) child.send('cancel', () => {});
+      timer = setTimeout(() => terminate(pid), 5000);
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      const facts =
+        'brief' in input
+          ? {
+              mode: 'task',
+              launch: input.launch,
+              thread: input.thread,
+              job: input.job,
+              turn: input.turn,
+              effort: input.brief.effort,
+            }
+          : { mode: input.mode };
+      event('launch', { pid, model: input.model, pi: '1.12.0', ...facts });
       interaction?.bind((message) => {
         if (child.connected && !signal.aborted) child.send(message, () => {});
       });
-      child.send({ ...local, mode: order.mode, session }, (error) => {
-        if (error) terminate(pid);
+      child.send(input, (error) => {
+        if (error) fail();
       });
-      const witnessed = new Set<string>();
-      let checking: Promise<void> | undefined;
-      const monitor = setInterval(() => {
-        if (checking) return;
-        const ids = receipts(dir);
-        if (!ids?.length || witnessed.has(ids.at(-1)!)) return;
-        checking = inspect(local)
-          .then((activity) => {
-            if (!activity) return;
-            for (const id of ids) if (activity.ids.has(id)) witnessed.add(id);
-          })
-          .finally(() => {
-            checking = undefined;
-          });
-      }, 50);
-      await stopped;
-      clearInterval(monitor);
-      await checking;
-      clearTimeout(timer);
-      signal.removeEventListener('abort', stop);
-      if (groupAlive(pid)) terminate(pid);
-      const ids = receipts(dir);
-      const scoped = ids?.length && (!signal.aborted || witnessed.has(ids.at(-1)!));
-      let clean = false,
-        confirmed = 0,
-        peers = 0,
-        proof = 'unknown';
-      const until = Date.now() + 9000;
-      while (Date.now() < until) {
-        if (!groupAlive(pid)) {
-          const state = scoped ? await inspect(local) : undefined;
-          if (state && ids) {
-            if (ids.some((id) => state.ids.has(id))) confirmed = 0;
-            else if (++confirmed === 2) {
-              clean = true;
-              peers = state.ids.size;
-              proof = 'requests';
-              break;
-            }
-          } else {
-            confirmed = 0;
-            if (await idle(local)) {
-              clean = true;
-              proof = 'idle';
-              break;
-            }
-          }
-        }
-        await delay(confirmed ? 40 : 150);
-      }
-      event('cleanup', {
-        groupExited: !groupAlive(pid),
-        clean,
-        proof,
-        peers,
-        requests: ids?.length ?? 0,
-        witnessed: witnessed.size,
-      });
-      return { ...(outcome ?? { failure: 'unconfirmed' }), clean };
-    } finally {
-      await rm(dir, { recursive: true, force: true });
+    } catch {
+      fail();
     }
-  };
+    const witnessed = new Set<string>();
+    let checking: Promise<void> | undefined;
+    const monitor = setInterval(() => {
+      if (checking) return;
+      const ids = receipts(dir);
+      if (!ids?.length || witnessed.has(ids.at(-1)!)) return;
+      checking = inspect(input)
+        .then((activity) => {
+          if (!activity) return;
+          for (const id of ids) if (activity.ids.has(id)) witnessed.add(id);
+        })
+        .finally(() => {
+          checking = undefined;
+        });
+    }, 50);
+    await stopped;
+    clearInterval(monitor);
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
+    if (groupAlive(pid)) terminate(pid);
+    await checking;
+    if (broken || child.exitCode !== 0 || !outcome) outcome = { failure: 'unconfirmed' };
+    const ids = groupAlive(pid) ? undefined : receipts(dir);
+    const cleanup = await drain(input, pid, {
+      ids,
+      retriesDisabled:
+        (events ? events.attributed(ids) : proofVerified && modelTurns === ids?.length) &&
+        outcome.failure !== 'unconfirmed',
+      cancelled: signal.aborted,
+      witnessed,
+    });
+    event('cleanup', { ...cleanup, requests: ids?.length ?? 0, witnessed: witnessed.size });
+    return { ...outcome, ...cleanup };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
