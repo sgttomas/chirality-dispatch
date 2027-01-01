@@ -10,13 +10,15 @@ import {
 } from '../brief/index.ts';
 import type { Admission } from '../admission.ts';
 
+const terminalStop = z.enum(['stop', 'length', 'aborted', 'error']);
 const terminalMessage = z.object({
   kind: z.literal('message'),
   origin: z.literal('worker'),
   data: z.object({
     role: z.literal('assistant'),
     text: z.string(),
-    stop: z.enum(['stop', 'length', 'aborted', 'error']),
+    stop: terminalStop,
+    hasToolCall: z.literal(false).optional(),
   }),
 });
 
@@ -120,16 +122,24 @@ export class Tasks {
   result(scope: string, id: string): TaskResult | undefined {
     const row = this.db
       .prepare(
-        `SELECT t.result FROM task_jobs t JOIN jobs j ON t.job=j.id
+        `SELECT t.result,j.status FROM task_jobs t JOIN jobs j ON t.job=j.id
       WHERE j.scope=? AND t.job=? AND t.version=1 AND j.status IN ('completed','failed','cancelled','unknown')`,
       )
       .get(scope, id);
     if (!row) return;
-    if (row.result) {
-      const saved: TaskResult = JSON.parse(String(row.result));
-      if (['toolUse', 'pending', 'deferred'].includes(saved.stop)) return;
-      return saved;
-    }
+    const saved: TaskResult | undefined = row.result ? JSON.parse(String(row.result)) : undefined;
+    return this.resolveResult(id, saved, row.status === 'completed' && saved?.complete === true);
+  }
+  resolveResult(
+    id: string,
+    outcome: { answer?: string; stop?: string } | undefined,
+    complete: boolean,
+  ): TaskResult | undefined {
+    const stop = terminalStop.safeParse(outcome?.stop).data;
+    const saved: TaskResult | undefined =
+      outcome?.answer !== undefined && stop
+        ? { answer: outcome.answer, stop, complete: complete && stop === 'stop', origin: 'worker' }
+        : undefined;
     // A message can commit before the worker exit. Never search past a later turn or attempt.
     const last = this.db
       .prepare(
@@ -138,10 +148,17 @@ export class Tasks {
       ORDER BY sequence DESC LIMIT 1`,
       )
       .get(id);
-    if (!last) return;
-    const message = terminalMessage.safeParse(JSON.parse(String(last.entry))).data;
-    if (message)
-      return { answer: message.data.text, stop: message.data.stop, complete: false, origin: 'worker' };
+    if (!last) return saved;
+    const entry: TaskEntry = JSON.parse(String(last.entry));
+    if (entry.kind === 'answer') return saved;
+    const message = terminalMessage.safeParse(entry).data;
+    if (!message) return;
+    const data = message.data;
+    if (saved && saved.answer === data.text && (saved.stop === data.stop || saved.stop === 'aborted'))
+      return saved;
+    // Earlier messages without a tool marker need a matching, independently saved result.
+    if (data.hasToolCall === false)
+      return { answer: data.text, stop: data.stop, complete: false, origin: 'worker' };
   }
   saveResult(id: string, result: TaskResult) {
     this.db.prepare('UPDATE task_jobs SET result=? WHERE job=?').run(JSON.stringify(result), id);

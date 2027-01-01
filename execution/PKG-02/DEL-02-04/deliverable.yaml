@@ -12,6 +12,7 @@ checks:
   - test/withdrawal.test.ts
   - test/turns.test.ts
   - test/first-return.test.ts
+  - test/history.test.ts
 needs:
   - from: DEL-02-02
     condition: "Recovered claims distinguish unsent, queued and possibly executed jobs. A promotion supplies original choices, one reservation and the authorized project identity."

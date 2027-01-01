@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { once } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server, type ServerResponse } from 'node:http';
@@ -348,14 +348,15 @@ test(
   },
 );
 
-test(
-  'stock Pi snapshots either side of worker exit recover the same incomplete answer',
-  { timeout: 30000 },
-  async (t) => {
+function compareSnapshots(finish?: string) {
+  return async (t: TestContext) => {
     const root = mkdtempSync(join(tmpdir(), 'dispatch-snapshot-'));
     const path = join(root, 'live.sqlite');
     const ledger = new Ledger(path);
     const db = new DatabaseSync(path);
+    const workspace = join(root, 'workspace');
+    mkdirSync(workspace);
+    writeFileSync(join(workspace, 'A.txt'), a);
     let calls = 0;
     const server = createServer(async (req, res) => {
       if (req.url === '/api/status')
@@ -364,7 +365,24 @@ test(
       for await (const _ of req) {
       }
       calls++;
-      stream(res, { role: 'assistant', content: answer }, 'stop');
+      if (finish && calls === 1) {
+        stream(
+          res,
+          {
+            role: 'assistant',
+            content: 'PREPARATORY',
+            tool_calls: [
+              {
+                index: 0,
+                id: 'call_read',
+                type: 'function',
+                function: { name: 'read', arguments: JSON.stringify({ path: 'A.txt' }) },
+              },
+            ],
+          },
+          finish,
+        );
+      } else stream(res, { role: 'assistant', content: answer }, 'stop');
     });
     t.after(() => {
       db.close();
@@ -381,8 +399,8 @@ test(
     const choice = { model, effort: 'low' } as const;
     const input = { brief: 'Return the comparison.' };
     const policy = {
-      workspace: root,
-      tools: [],
+      workspace,
+      tools: finish ? ['read' as const] : [],
       rules: 'Read only.',
       duties: 'Check.',
       defaults: choice,
@@ -399,8 +417,8 @@ test(
         if (kind === 'event') {
           const event = detail as TaskEvent;
           assert.ok(ledger.appendTask('one', event));
-          if (event.kind === 'message' && event.origin === 'worker' && event.data.stop === 'stop')
-            snapshot.run(join(root, 'before'));
+          if (event.kind === 'message' && event.origin === 'worker')
+            snapshot.run(join(root, event.data.text === 'PREPARATORY' ? 'mixed' : 'before'));
         }
         if (kind === 'worker_exit') {
           ledger.taskExited('one', id, detail as Pick<Outcome, 'answer' | 'stop'>);
@@ -410,6 +428,42 @@ test(
     );
     ledger.finish(id, outcome);
     assert.equal(ledger.taskResult('one', id)?.complete, true);
+    assert.equal(ledger.taskResult('one', id)?.answer, answer);
+    if (finish) {
+      const history = ledger.taskHistory('one', id);
+      assert.ok(history.some((e) => e.kind === 'tool_call'));
+      const toolResult = history.find((e) => e.kind === 'tool_result');
+      assert.ok(toolResult);
+      assert.equal((toolResult.data as { isError: boolean }).isError, finish === 'length');
+      assert.equal(history.filter((e) => e.kind === 'message' && e.origin === 'worker').length, 2);
+      const copy = new Ledger(join(root, 'mixed'));
+      try {
+        const events = copy.taskHistory('one', id);
+        assert.equal(events.at(-1)?.kind, 'message');
+        assert.equal(
+          events.some((e) => e.kind === 'tool_call'),
+          false,
+        );
+        assert.deepEqual(copy.recover(), []);
+        const views = taskViews(copy, 'one');
+        assert.equal(views.status(id).status, 'unknown');
+        assert.deepEqual(views.result(id), views.status(id));
+        assert.deepEqual(views.result(id, 0), views.status(id));
+        assert.deepEqual(taskViews(copy, 'foreign').result(id), { status: 'not_found' });
+        assert.equal(copy.read('one', id).status, 'not_found');
+        assert.deepEqual(events.at(-1)?.data, {
+          role: 'assistant',
+          text: 'PREPARATORY',
+          stop: finish === 'tool_calls' ? 'toolUse' : finish,
+          hasToolCall: true,
+        });
+        assert.deepEqual(copy.taskHistory('one', id), events);
+        assert.equal(copy.submitTask('one', 'snapshot', input, policy).created, false);
+        assert.equal(copy.submitTask('one', 'new', input, policy).view.status, 'busy');
+      } finally {
+        copy.close();
+      }
+    }
     for (const stage of ['before', 'after']) {
       const copy = new Ledger(join(root, stage));
       try {
@@ -443,6 +497,13 @@ test(
         copy.close();
       }
     }
-    assert.equal(calls, 1);
-  },
-);
+    assert.equal(calls, finish ? 2 : 1);
+  };
+}
+for (const finish of [undefined, 'stop', 'length', 'tool_calls'])
+  test(
+    'stock Pi snapshots either side of worker exit recover the same incomplete answer' +
+      (finish ? ' after mixed ' + finish : ''),
+    { timeout: 30000 },
+    compareSnapshots(finish),
+  );

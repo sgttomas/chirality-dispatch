@@ -155,8 +155,17 @@ A withdrawal shows `draining`. Unconfirmed execution or cleanup holds
 the slot for local reconciliation and never replays the job automatically.
 If a terminal assistant message reached the journal before interruption,
 the caller can still read its text and stop reason with `complete: false`,
-even if the service never recorded worker exit. A tool turn alone supplies
-no final answer. Scoped cleanup requires two consecutive observations
+even if the service never recorded worker exit. An assistant message that
+also requests a tool stays in history, including any preparatory text.
+Its stop reason cannot turn it into an answer. A later terminal message
+without a tool call can supply the answer.
+
+Early development builds omitted tool presence from assistant events.
+An unmarked event alone stays in history because the reader cannot tell
+whether it included a tool call. An older saved terminal result remains
+readable when consistent with the recorded events.
+
+Scoped cleanup requires two consecutive observations
 excluding every attributed request across all reported models. Only a
 sighting on the assigned model can establish the cancellation witness.
 

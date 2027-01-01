@@ -216,7 +216,12 @@ test('private RPC verifies a fresh low effort session, reads one source and pres
       .map((e) => e.data.operation),
     ['call_A', 'call_A', 'call_A'],
   );
-  assert.deepEqual(events.at(-1)?.data, { role: 'assistant', text: answer, stop: 'stop' });
+  assert.deepEqual(events.at(-1)?.data, {
+    role: 'assistant',
+    text: answer,
+    stop: 'stop',
+    hasToolCall: false,
+  });
   assert.deepEqual(events[0]?.data, {
     session: first.launch.thread,
     model: 'synthetic',
@@ -234,7 +239,12 @@ test('private RPC verifies a fresh low effort session, reads one source and pres
   assert.deepEqual(second.outcome, { answer, stop: 'length' });
   assert.notEqual(first.launch.thread, next.launch.thread);
   assert.equal(second.events[0]?.kind, 'session');
-  assert.deepEqual(second.events.at(-1)?.data, { role: 'assistant', text: answer, stop: 'length' });
+  assert.deepEqual(second.events.at(-1)?.data, {
+    role: 'assistant',
+    text: answer,
+    stop: 'length',
+    hasToolCall: false,
+  });
   assert.equal(captures.length, 3);
   for (const [i, body] of captures.entries()) {
     assert.equal(body.model, 'synthetic');

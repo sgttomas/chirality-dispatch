@@ -454,13 +454,8 @@ export class Ledger {
         !['running', 'draining'].includes(row.status)
       )
         throw Error('Unexpected worker exit');
-      if (result.answer !== undefined)
-        this.tasks.saveResult(id, {
-          answer: result.answer,
-          stop: result.stop ?? 'unknown',
-          complete: false,
-          origin: 'worker',
-        });
+      const provisional = this.tasks.resolveResult(id, result, false);
+      if (provisional) this.tasks.saveResult(id, provisional);
       if (row.status === 'running')
         this.db.prepare("UPDATE jobs SET status='cleaning' WHERE id=?").run(id);
       this.event(id, 'worker_exit', { stop: result.stop });
@@ -476,6 +471,9 @@ export class Ledger {
         this.save(id, t);
       }
       const isTask = this.tasks.has(id);
+      const taskResult = isTask
+        ? this.tasks.resolveResult(id, result, !result.failure && !result.refusal)
+        : undefined;
       let state: Status,
         reason: string | null = null,
         findings = null;
@@ -486,10 +484,8 @@ export class Ledger {
         state = row.reason === 'cancel_requested' ? 'cancelled' : 'failed';
         reason = row.reason;
       } else if (isTask) {
-        const complete =
-          !result.failure && !result.refusal && result.stop === 'stop' && result.answer !== undefined;
-        state = complete ? 'completed' : 'failed';
-        if (!complete) reason = result.refusal ?? result.failure ?? 'incomplete';
+        state = taskResult?.complete ? 'completed' : 'failed';
+        if (!taskResult?.complete) reason = result.refusal ?? result.failure ?? 'incomplete';
       } else if (t?.effect === 'unknown') {
         state = 'unknown';
         reason = 'receipt_missing';
@@ -512,14 +508,7 @@ export class Ledger {
         state = findings ? 'completed' : 'verification_failed';
         if (!findings) reason = 'invalid_answer';
       }
-      if (isTask && result.answer !== undefined) {
-        this.tasks.saveResult(id, {
-          answer: result.answer,
-          stop: result.stop ?? 'unknown',
-          complete: state === 'completed',
-          origin: 'worker',
-        });
-      }
+      if (taskResult) this.tasks.saveResult(id, { ...taskResult, complete: state === 'completed' });
       this.db
         .prepare('UPDATE jobs SET status=?,held=?,reason=?,answer=?,findings=? WHERE id=?')
         .run(

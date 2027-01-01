@@ -35,7 +35,7 @@ export type Observation =
   | {
       origin: 'worker';
       kind: 'message';
-      data: { role: 'assistant'; text: string; stop: string };
+      data: { role: 'assistant'; text: string; stop: string; hasToolCall: boolean };
     }
   | {
       origin: 'caller';

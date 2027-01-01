@@ -32,7 +32,12 @@ export function observe(e: JsonAgentSessionEvent): Observation | undefined {
       : {
           origin: 'worker',
           kind: 'message',
-          data: { role: 'assistant', text, stop: e.message.stopReason },
+          data: {
+            role: 'assistant',
+            text,
+            stop: e.message.stopReason,
+            hasToolCall: e.message.content.some((block) => block.type === 'toolCall'),
+          },
         };
   }
   if (e.type === 'tool_execution_start')
@@ -55,6 +60,11 @@ export function observe(e: JsonAgentSessionEvent): Observation | undefined {
       kind: 'compaction',
       data: { phase: 'end', reason: e.reason, aborted: e.aborted },
     };
+}
+
+export function assistantAnswer(message: Extract<Observation, { origin: 'worker' }>['data']) {
+  if (message.hasToolCall === false && ['stop', 'length', 'aborted', 'error'].includes(message.stop))
+    return message.text;
 }
 
 export function sequenceEvents(
@@ -88,8 +98,7 @@ export async function execute(
         emit(event);
         if (event.kind === 'message' && event.data.role === 'assistant') {
           result.stop = event.data.stop;
-          if (['toolUse', 'pending', 'deferred'].includes(result.stop)) delete result.answer;
-          else result.answer = event.data.text;
+          result.answer = assistantAnswer(event.data);
         }
         if (event.kind === 'tool_call' && (!brief.tools.includes('read') || event.data.name !== 'read'))
           result.failure = 'invalid_tool';

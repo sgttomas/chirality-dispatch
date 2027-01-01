@@ -9,6 +9,7 @@ checks:
   - test/task-pi.test.ts
   - test/pi.test.ts
   - test/first-return.test.ts
+  - test/history.test.ts
 needs:
   - from: DEL-01-01
     condition: "IF-05 supplies the authorized effective pair and isolated instructions with explicit project tools for the request and startup comparison."
