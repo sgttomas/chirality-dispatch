@@ -219,6 +219,19 @@ test(
       assert.ok(!reply.isError && reply.structuredContent);
       return reply.structuredContent as Record<string, unknown>;
     }
+    async function single(name: string, args: Record<string, unknown> = {}, credential = file) {
+      const invoker = spawn(process.execPath, ['scripts/connection/call.ts', url, credential, pending]);
+      let output = '',
+        errors = '';
+      invoker.stdout.setEncoding('utf8').on('data', (v) => (output += v));
+      invoker.stderr.setEncoding('utf8').on('data', (v) => (errors += v));
+      invoker.stdin.end(JSON.stringify({ name, arguments: args }));
+      const [code] = await once(invoker, 'close');
+      assert.equal(code, 0);
+      assert.equal(errors, '');
+      assert.ok(!output.includes(key) && !output.includes(token) && !output.includes(root));
+      return JSON.parse(output);
+    }
     async function until(ready: () => boolean | Promise<boolean>) {
       for (let i = 0; i < 300; i++) {
         if (await ready()) return;
@@ -235,7 +248,8 @@ test(
       effort: 'low',
       queue: false,
     };
-    const receipt = await call('start_task', input);
+    assert.deepEqual(await single('recover_task', {}, join(root, 'missing')), { status: 'unavailable' });
+    const receipt = await single('start_task', input);
     assert.equal(receipt.status, 'accepted');
     assert.equal(receipt.model, model);
     assert.equal(receipt.effort, 'low');
@@ -246,6 +260,9 @@ test(
     const get = (id: unknown) => row.get(String(id))!;
     assert.deepEqual(JSON.parse(String(get(job.job_id).input)).brief.input, input);
     assert.equal(get(job.job_id).held, 1);
+    const saved = await single('recover_task');
+    assert.equal(saved.job_id, job.job_id);
+    assert.equal(saved.thread_id, receipt.thread_id);
     assert.equal((await call('start_task', input)).status, 'busy');
     await client!.close();
     await until(() => requests.length === 1);
@@ -278,6 +295,7 @@ test(
     assert.equal(result.complete, true);
     assert.equal(result.answer, answer);
     assert.deepEqual(await call('task_result', job), result);
+    assert.deepEqual(await single('task_result', job), result);
     assert.equal(requests.length, 3);
     assert.equal((await call('start_task', input)).reason, 'missing_model');
     const explicit = { ...input, model };

@@ -154,3 +154,42 @@ client has only the proof route. TASK history search, follow-ups, project
 writes, usage reporting and representative operating limits remain outside
 this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
 for native comparison, retention, compatibility and turnover.
+
+## When Pi cannot discover a project server
+
+In the T3 Code 0.1.18 trial, two fresh Pi conversations did not discover
+the registered server's tools. Registration and an SDK connection alone
+do not establish automatic discovery. A Pi caller with a command tool
+can use the [single-call MCP client](../scripts/connection/call.ts).
+It starts the same stdio bridge for each command and prints just the
+structured result. It adds no server or project settings.
+
+Prepare one private launcher outside the worker's workspace for the
+project. Set the same endpoint, token file and pending directory as in
+the registration. For example, substitute the absolute paths and port
+once in this executable script.
+
+```sh
+#!/bin/sh
+exec /absolute/path/to/node /absolute/checkout/scripts/connection/call.ts \
+  http://127.0.0.1:48123/task/v1/mcp /private/trial/token /private/trial/pending
+```
+
+Give the caller the launcher path. The caller sends one JSON object on
+standard input through its command tool, with no per-task file or human
+terminal step. An example using the project's model default follows.
+
+```sh
+/absolute/path/to/dispatch-call <<'JSON'
+{"name":"start_task","arguments":{"brief":"Compare A.txt and B.txt at revision 1. Check both quotes and state the assumption needed for a conflict. Leave resolution to the owner.","effort":"low"}}
+JSON
+```
+
+After losing a reply or reconnecting, use the same launcher with
+`{"name":"recover_task","arguments":{}}`. Never repeat `start_task` for
+recovery. The caller can use the returned job reference directly in
+`{"name":"task_result","arguments":{"job_id":"<returned UUID>"}}`.
+A command timeout or `unavailable` leaves receipt uncertain. When the
+caller host limits displayed output, follow the explicit page positions.
+Keep command output in the trusted project. A trial using this client
+exercises Pi's command tool and MCP independently of native discovery.
