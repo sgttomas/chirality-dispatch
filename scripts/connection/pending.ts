@@ -35,6 +35,12 @@ const attempt = z.strictObject({
   job_id: z.uuid().optional(),
 });
 export type Attempt = z.infer<typeof attempt>;
+const refusal = z.strictObject({
+  version: z.literal(1),
+  status: z.enum(['busy', 'refused', 'conflict']),
+  reason: z.string().optional(),
+});
+const refusalFile = (entry: Attempt) => entry.attempt_id + '-' + entry.client_request_id + '.refusal';
 
 function privatePath(path: string, directory: boolean) {
   const stat = lstatSync(path);
@@ -94,16 +100,24 @@ export function connection(endpoint: string, file: string, directory: string) {
         if (stored === undefined && id) return [];
         const entry = attempt.parse(stored);
         if (name !== prefix + entry.attempt_id + '.attempt') throw Error('Unmatched attempt');
-        return [entry];
+        if (entry.job_id || entry.status !== 'pending') return [entry];
+        const declined = read(refusalFile(entry));
+        return [declined === undefined ? entry : { ...entry, ...refusal.parse(declined) }];
       })
       .sort((a, b) => b.time.localeCompare(a.time));
   }
   function record(entry: Attempt) {
-    save(entry.attempt_id + '.attempt', entry);
+    // Separate destinations keep a delayed refusal from replacing a concurrent receipt.
+    if (entry.job_id) save(entry.attempt_id + '.attempt', entry);
+    else
+      save(
+        refusalFile(entry),
+        refusal.parse({ version: 1, status: entry.status, reason: entry.reason }),
+      );
   }
   function begin(input: Attempt['input']) {
     const entry = attempt.parse(pending(input));
-    record(entry);
+    save(entry.attempt_id + '.attempt', entry);
     return entry;
   }
   return { url, token, begin, attempts, record, read, save };

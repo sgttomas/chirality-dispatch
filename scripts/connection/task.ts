@@ -47,7 +47,7 @@ async function call(client: Client, name: string, args: Reply) {
 async function submit(entry: Attempt) {
   const { attempt_id, client_request_id, input } = entry;
   try {
-    const reply = await remote((client) =>
+    let reply = await remote((client) =>
       entry.job_id
         ? call(client, 'task_status', { job_id: entry.job_id })
         : call(client, 'start_task', { ...input, client_request_id }),
@@ -62,6 +62,11 @@ async function submit(entry: Attempt) {
         status: String(reply.status),
         reason: z.string().optional().parse(reply.reason),
       });
+      if (!reply.job_id) {
+        const receipt = store.attempts(attempt_id)[0];
+        if (receipt?.job_id)
+          reply = await remote((client) => call(client, 'task_status', { job_id: receipt.job_id }));
+      }
     }
     return { ...reply, attempt_id };
   } catch {
