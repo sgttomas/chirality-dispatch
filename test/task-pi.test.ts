@@ -129,8 +129,13 @@ async function fixture(t: TestContext, serve: (res: ServerResponse, index: numbe
   return { root, setup, captures, workspace };
 }
 
-async function run(home: string, launch: TaskLaunch, abort?: Promise<void>, entry = '../src/pi/run.ts') {
-  const child = fork(new URL(entry, import.meta.url), [], {
+async function run(
+  home: string,
+  launch: TaskLaunch,
+  abort?: Promise<void>,
+  entry = new URL('../src/pi/run.ts', import.meta.url),
+) {
+  const child = fork(entry, [], {
     execArgv: [],
     cwd: home,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -370,7 +375,12 @@ test('enabled compaction on a disposable RPC control emits the observed compacti
     stream(res, [{ role: 'assistant', content: 'word '.repeat(150) }], 'stop'),
   );
   const { home, launch } = setup();
-  const { events } = await run(home, launch, undefined, './task-pi-control.ts');
+  const { events } = await run(
+    home,
+    launch,
+    undefined,
+    new URL('./task-pi-control.ts', import.meta.url),
+  );
   const observed = events.filter((e) => e.kind === 'compaction').map((event) => event.data);
   assert.deepEqual(observed.slice(0, 2), [
     { phase: 'start', reason: 'threshold' },

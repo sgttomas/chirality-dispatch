@@ -16,7 +16,7 @@ class Activation(unittest.TestCase):
         cls.scripts = json.loads(Path("package.json").read_text())["scripts"]
         cls.meta = check.compiler({
             "src/activity.ts": """
-                import type { LocalModel } from './worker.ts';
+                import type { systemPressure } from './inference/pressure.ts';
                 import { idle } from './worker.ts';
                 const literal = '// TODO';
                 // @ts-ignore
@@ -33,7 +33,7 @@ class Activation(unittest.TestCase):
                                      paths if files is None else files, edges, {}))
 
     def test_mixed_roots(self):
-        paths = {"src/activity.ts", "src/inference/reader.ts", "src/worker.ts", "src/pi-runner.ts",
+        paths = {"src/activity.ts", "src/inference/pressure.ts", "src/inference/reader.ts", "src/worker.ts", "src/pi-runner.ts",
                  "src/brief/resolve.ts", "src/ledger.ts"}
         valid = [edge for edge in self.meta["edges"] if edge[-1] in {"type", "url"}]
         self.assertEqual(len(valid), 2)
@@ -53,8 +53,20 @@ class Activation(unittest.TestCase):
         self.assertIn("outside tsconfig", self.check_paths(paths, files={"src/admission.ts"})[0])
         self.assertIn("outside npm test", self.check_paths(paths | {"test/group/lost.test.ts"})[0])
         self.assertIn("No product", self.check_paths({"test/contract.test.ts"})[0])
-        self.assertFalse(self.check_paths(paths, [("src/admission.ts", "node:sqlite", "type")]))
-        self.assertTrue(self.check_paths(paths, [("src/admission.ts", "node:sqlite", "import")]))
+        for kind in ("type", "import"):
+            self.assertFalse(self.check_paths(paths, [("src/admission.ts", "node:sqlite", kind)]))
+            policy = "src/capacity/index.ts"
+            self.assertTrue(self.check_paths({policy}, [(policy, "node:sqlite", kind)]))
+
+    def test_removed_departures(self):
+        for source, target in [
+            ("src/activity.ts", "src/worker.ts"),
+            ("src/inference/pressure.ts", "src/dispatch.ts"),
+            ("src/worker.ts", "src/ledger.ts"),
+            ("src/worker.ts", "src/dispatch.ts"),
+            ("src/capacity/index.ts", "src/ledger.ts"),
+        ]:
+            self.assertTrue(self.check_paths({source, target}, [(source, target, "type")]))
 
     def test_hygiene(self):
         comments = self.meta["comments"] + list(check.other_comments("tools/a.py", "'# TODO'  # noqa"))
