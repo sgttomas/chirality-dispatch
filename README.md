@@ -2,6 +2,14 @@
 
 [Dispatch Agent 0 startup](init-prompt.md) · [Project instructions](AGENTS.md)
 
+The [draft product requirements](docs/PRD.md) propose letting T3 agents,
+including those using Pi, delegate to an independent Pi TASK worker, read
+the full answer and inspect or continue the worker's thread through Dispatch.
+The instructions below apply to the synthetic proof, which returns verified
+counts and keeps worker answers on the Pro.
+
+## Running proof
+
 Dispatch lets a T3 Code agent assign a fixed, synthetic engineering register check to a
 fresh local Pi worker on a Mac. The worker uses oMLX. The caller can disconnect and
 retrieve the verified counts later. Version 0.3 runs independent assignments
