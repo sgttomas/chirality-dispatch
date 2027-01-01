@@ -9,6 +9,7 @@ code_paths:
   - docs/first-return.md
 checks:
   - test/task-service.test.ts
+  - test/history.test.ts
   - test/first-return.test.ts
   - test/mcp.test.ts
   - test/legacy.test.ts

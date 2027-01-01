@@ -12,6 +12,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { hash } from '../src/http.ts';
+import { Ledger, type Outcome } from '../src/ledger.ts';
+import { taskViews } from '../src/threads/result.ts';
+import { taskExecutor, type TaskEvent } from '../src/worker.ts';
 import { validateEndpoint } from '../src/activity.ts';
 
 const model = 'synthetic';
@@ -342,5 +345,104 @@ test(
     assert.equal((await call('cancel_task', { job_id: queued.job_id })).status, 'cancelled');
     assert.equal((await call('start_task', explicit)).status, 'busy');
     assert.equal(requests.length, 7);
+  },
+);
+
+test(
+  'stock Pi snapshots either side of worker exit recover the same incomplete answer',
+  { timeout: 30000 },
+  async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'dispatch-snapshot-'));
+    const path = join(root, 'live.sqlite');
+    const ledger = new Ledger(path);
+    const db = new DatabaseSync(path);
+    let calls = 0;
+    const server = createServer(async (req, res) => {
+      if (req.url === '/api/status')
+        return res.end(JSON.stringify({ active_requests: 0, waiting_requests: 0, models_loading: 0 }));
+      if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
+      for await (const _ of req) {
+      }
+      calls++;
+      stream(res, { role: 'assistant', content: answer }, 'stop');
+    });
+    t.after(() => {
+      db.close();
+      ledger.close();
+      server.closeAllConnections();
+      server.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+    const port = await listen(server);
+    const worker = taskExecutor(
+      { baseUrl: 'http://127.0.0.1:' + port + '/v1', model, apiKey: key },
+      root,
+    );
+    const choice = { model, effort: 'low' } as const;
+    const input = { brief: 'Return the comparison.' };
+    const policy = {
+      workspace: root,
+      tools: [],
+      rules: 'Read only.',
+      duties: 'Check.',
+      defaults: choice,
+      permitted: [choice],
+      supported: [choice],
+    };
+    const id = ledger.submitTask('one', 'snapshot', input, policy).view.job_id!;
+    assert.ok(ledger.start(id));
+    const snapshot = db.prepare('VACUUM INTO ?');
+    const outcome = await worker(
+      ledger.taskBinding('one', id)!,
+      AbortSignal.timeout(15000),
+      (kind, detail) => {
+        if (kind === 'event') {
+          const event = detail as TaskEvent;
+          assert.ok(ledger.appendTask('one', event));
+          if (event.kind === 'message' && event.origin === 'worker' && event.data.stop === 'stop')
+            snapshot.run(join(root, 'before'));
+        }
+        if (kind === 'worker_exit') {
+          ledger.taskExited('one', id, detail as Pick<Outcome, 'answer' | 'stop'>);
+          snapshot.run(join(root, 'after'));
+        }
+      },
+    );
+    ledger.finish(id, outcome);
+    assert.equal(ledger.taskResult('one', id)?.complete, true);
+    for (const stage of ['before', 'after']) {
+      const copy = new Ledger(join(root, stage));
+      try {
+        const views = taskViews(copy, 'one');
+        assert.equal(views.status(id).status, stage === 'before' ? 'running' : 'cleaning');
+        assert.deepEqual(views.result(id), views.status(id));
+        assert.deepEqual(copy.recover(), []);
+        assert.equal(views.status(id).status, 'unknown');
+        assert.deepEqual(views.result(id), {
+          ...views.status(id),
+          answer,
+          stop: 'stop',
+          complete: false,
+          origin: 'worker',
+        });
+        let assembled = '',
+          offset: number | null = 0;
+        while (offset !== null) {
+          const page = views.result(id, offset);
+          assert.ok('next' in page);
+          assert.equal(page.status, 'unknown');
+          assert.equal(page.complete, false);
+          assert.equal(page.stop, 'stop');
+          assembled += page.answer;
+          offset = page.next;
+        }
+        assert.equal(assembled, answer);
+        assert.equal(copy.submitTask('one', 'snapshot', input, policy).created, false);
+        assert.equal(copy.submitTask('one', 'new', input, policy).view.status, 'busy');
+      } finally {
+        copy.close();
+      }
+    }
+    assert.equal(calls, 1);
   },
 );

@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { z } from 'zod';
 import {
   resolveBrief,
   taskInput,
@@ -8,6 +9,16 @@ import {
   type TaskInput,
 } from '../brief/index.ts';
 import type { Admission } from '../admission.ts';
+
+const terminalMessage = z.object({
+  kind: z.literal('message'),
+  origin: z.literal('worker'),
+  data: z.object({
+    role: z.literal('assistant'),
+    text: z.string(),
+    stop: z.enum(['stop', 'length', 'aborted', 'error']),
+  }),
+});
 
 export type TaskReceipt = {
   status: string;
@@ -106,7 +117,24 @@ export class Tasks {
       WHERE j.scope=? AND t.job=? AND t.version=1 AND j.status IN ('completed','failed','cancelled','unknown')`,
       )
       .get(scope, id);
-    if (row?.result) return JSON.parse(String(row.result));
+    if (!row) return;
+    if (row.result) {
+      const saved: TaskResult = JSON.parse(String(row.result));
+      if (['toolUse', 'pending', 'deferred'].includes(saved.stop)) return;
+      return saved;
+    }
+    // A message can commit before the worker exit. Never search past a later turn or attempt.
+    const last = this.db
+      .prepare(
+        `SELECT entry FROM task_events WHERE job=?
+      AND json_extract(entry,'$.kind') NOT IN ('error','check','compaction')
+      ORDER BY sequence DESC LIMIT 1`,
+      )
+      .get(id);
+    if (!last) return;
+    const message = terminalMessage.safeParse(JSON.parse(String(last.entry))).data;
+    if (message)
+      return { answer: message.data.text, stop: message.data.stop, complete: false, origin: 'worker' };
   }
   saveResult(id: string, result: TaskResult) {
     this.db.prepare('UPDATE task_jobs SET result=? WHERE job=?').run(JSON.stringify(result), id);

@@ -87,8 +87,9 @@ export async function execute(
       if (event) {
         emit(event);
         if (event.kind === 'message' && event.data.role === 'assistant') {
-          result.answer = event.data.text;
           result.stop = event.data.stop;
+          if (['toolUse', 'pending', 'deferred'].includes(result.stop)) delete result.answer;
+          else result.answer = event.data.text;
         }
         if (event.kind === 'tool_call' && (!brief.tools.includes('read') || event.data.name !== 'read'))
           result.failure = 'invalid_tool';

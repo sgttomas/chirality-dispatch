@@ -124,7 +124,9 @@ state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
 A changed request under its key conflicts, including a newly explicit
 default or changed queue consent. An identical retry recovers the original
-thread, job and choices. Missing or ambiguous attempts do not create work.
+thread, job and choices. A delayed refusal cannot replace a receipt
+another conversation has already stored. Missing or ambiguous attempts
+do not create work.
 
 Supply model and effort independently. Only an explicit project default
 can fill an omission. The operator supplies supported pairs separately
@@ -148,8 +150,12 @@ events. A complete answer is a worker claim. Check it independently.
 After worker exit, `cleaning` means the service is still checking drainage.
 A withdrawal shows `draining`. Unconfirmed execution or cleanup holds
 the slot for local reconciliation and never replays the job automatically.
-An answer saved before interrupted cleanup can still be read with
-`unknown` status and `complete: false`.
+If a terminal assistant message reached the journal before interruption,
+the caller can still read its text and stop reason with `complete: false`,
+even if the service never recorded worker exit. A tool turn alone supplies
+no final answer. Scoped cleanup requires two consecutive observations
+excluding every attributed request across all reported models. Only a
+sighting on the assigned model can establish the cancellation witness.
 
 The [six proof tools](../README.md#try-it-in-t3-code) remain at `/mcp`
 with the original [bridge](../scripts/t3.ts). Without a `task` setting a
