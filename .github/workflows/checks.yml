@@ -1,0 +1,38 @@
+name: Dispatch checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.x
+      - name: Verify the Library release and Dispatch entry
+        run: |
+          release=chirality-library-5.4.0-source.tar.gz
+          export CHIRALITY_LIBRARY="$RUNNER_TEMP/library-v5.4.0"
+          archive="$RUNNER_TEMP/$release"
+          curl -fsSL --retry 3 "https://github.com/sgttomas/chirality-library/releases/download/library-v5.4.0/$release" -o "$archive"
+          echo "5e194fdf87cebe3a8b6cd4181b1f2d4bc2f03116fe5862b1930c8d0fb421a286  $archive" | sha256sum -c -
+          mkdir "$CHIRALITY_LIBRARY"
+          tar -xzf "$archive" -C "$CHIRALITY_LIBRARY" --strip-components=1
+          python3 -B tools/check_entry.py
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - name: Exercise the synthetic proof with loopback inference
+        run: npm test

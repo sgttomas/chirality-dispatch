@@ -4,8 +4,9 @@
 
 The [product requirements](docs/PRD.md) describe how practitioners can
 direct their own local models through independent Pi TASK workers from
-T3 Code. The owner accepted the complete PRD at `3acbfd9`. Its original
-draft heading remains part of the accepted text.
+T3 Code. [PR #1](https://github.com/sgttomas/chirality-dispatch/pull/1)
+records acceptance of the complete PRD at `3acbfd9`. Its original draft
+heading remains part of the accepted text.
 
 The instructions below apply to the synthetic proof. It returns verified
 counts and keeps worker answers on the Pro. Full thread access and
@@ -94,3 +95,9 @@ Only trusted synthetic inputs are in scope. A restricted tool list and a clean e
 do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
 Real project data, project writes, arbitrary instructions and additional profiles
 are outside this proof.
+
+## Licence
+
+Chirality Dispatch is available under the [MIT License](LICENSE).
+The shared project instructions include material from Chirality Library,
+also distributed under the [MIT License](docs/library-license.md).
