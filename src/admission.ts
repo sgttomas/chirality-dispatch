@@ -29,8 +29,8 @@ export class Admission {
    CREATE TABLE IF NOT EXISTS limits(id INTEGER PRIMARY KEY CHECK(id=1),workers INTEGER,queue INTEGER);
    INSERT OR IGNORE INTO limits VALUES (1,1,0);
    CREATE TABLE IF NOT EXISTS admission_state(
-    id INTEGER PRIMARY KEY CHECK(id=1),ceiling INTEGER NOT NULL,proof_model TEXT NOT NULL);
-   INSERT OR IGNORE INTO admission_state VALUES (1,4,'proof');
+    id INTEGER PRIMARY KEY CHECK(id=1),ceiling INTEGER NOT NULL,until_ms INTEGER,proof_model TEXT NOT NULL);
+   INSERT OR IGNORE INTO admission_state VALUES (1,4,NULL,'proof');
    CREATE TABLE IF NOT EXISTS job_models(job TEXT PRIMARY KEY REFERENCES jobs(id),model TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS tickets(
      job TEXT PRIMARY KEY REFERENCES jobs(id),project TEXT NOT NULL,priority TEXT NOT NULL,
@@ -53,11 +53,16 @@ export class Admission {
     const { workers, queue } = capacity.parse(value);
     this.db.prepare('UPDATE limits SET workers=?,queue=? WHERE id=1').run(workers, queue);
   }
-  throttle(max: number) {
-    this.db.prepare('UPDATE admission_state SET ceiling=?').run(Math.max(0, Math.floor(max)));
+  throttle(max: number, until?: number) {
+    this.db
+      .prepare('UPDATE admission_state SET ceiling=?,until_ms=?')
+      .run(Math.max(0, Math.floor(max)), until ?? null);
   }
   ceiling() {
-    return Number(this.db.prepare('SELECT ceiling FROM admission_state').get()!.ceiling);
+    const row = this.db.prepare('SELECT ceiling,until_ms FROM admission_state').get()!;
+    return row.until_ms !== null && Date.now() >= Number(row.until_ms)
+      ? Math.min(1, Number(row.ceiling))
+      : Number(row.ceiling);
   }
   proofModel() {
     return String(this.db.prepare('SELECT proof_model FROM admission_state').get()!.proof_model);

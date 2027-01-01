@@ -111,8 +111,8 @@ export class Ledger {
   ceiling() {
     return this.admission.ceiling();
   }
-  throttle(max: number) {
-    this.admission.throttle(max);
+  throttle(max: number, until?: number) {
+    this.admission.throttle(max, until);
   }
   claim() {
     return this.transaction(() => this.reserve());
@@ -153,6 +153,10 @@ export class Ledger {
   }
   private find(id: string) {
     return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as Row | undefined;
+  }
+  proofModelMatches(id: string) {
+    const row = this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id);
+    return !row || row.model === this.admission.proofModel();
   }
   order(id: string): Order {
     const row = this.db.prepare('SELECT input FROM jobs WHERE id=?').get(id)!;
@@ -498,14 +502,19 @@ export class Ledger {
     });
   }
   // Only called by the sole listening service after it owns its listening socket.
-  recover(authorized?: Set<string>) {
-    this.transaction(() => {
+  recover(authorized?: Set<string>, taskScopes = authorized) {
+    return this.transaction(() => {
+      const unsent: { scope: string; id: string }[] = [];
       for (const row of this.db
         .prepare(
-          "SELECT id FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining')",
+          "SELECT id,scope,status FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining')",
         )
         .all()) {
         const id = String(row.id);
+        if (row.status === 'accepted' && this.tasks.has(id)) {
+          unsent.push({ id, scope: String(row.scope) });
+          continue;
+        }
         this.db
           .prepare("UPDATE jobs SET status='unknown',reason='reconcile_locally' WHERE id=?")
           .run(id);
@@ -516,9 +525,11 @@ export class Ledger {
         this.event(id, 'restart_unconfirmed');
       }
       for (const row of this.db.prepare("SELECT id,scope FROM jobs WHERE status='queued'").all()) {
-        if (authorized && !authorized.has(String(row.scope)))
+        const permitted = this.tasks.has(String(row.id)) ? taskScopes : authorized;
+        if (permitted && !permitted.has(String(row.scope)))
           this.dropQueued(String(row.id), 'access_removed');
       }
+      return unsent;
     });
   }
   reconcile(id: string) {
