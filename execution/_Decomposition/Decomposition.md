@@ -1,36 +1,45 @@
 ---
 name: dispatch-decomposition
-description: Proposed scope and objectives for directing local Pi workers from T3 Code.
+description: Division of work and planned examinations for directing local Pi workers from T3 Code.
 metadata:
   kind: proposal
   surface: decomposition
 ---
-# Dispatch · Group 2 proposal
+# Dispatch · Group 3 candidate
 
-**Owner decision requested.** Confirm or revise the division, examinations,
-order and exceptions below. The first proposed demonstration is a plain
-comparison returned to T3 after disconnect. The practitioner can see the
-assumption that makes the dates conflict. A later trial tests correction
-and use in a plan. Implementation and release remain separate decisions.
+**Pending independent audit and owner decision.** Groups 1 and 2 establish
+the scope and division of work. The next decision concerns downstream use
+of the complete package at the audited commit. The planned demonstrations
+remain to be run. This candidate grants no authority to start setup, change
+the installation or release the product.
 
 [Packages](#packages) · [Product structure](#product-structure) ·
 [Allocation](#allocation) · [First result and checks](#examination-and-integrated-path) ·
-[Open issues](#open-issues) · [Coverage](#coverage--telemetry)
+[Open issues](#open-issues) · [Coverage](#coverage--telemetry) ·
+[Setup handoff](#setup-handoff)
 
-**G1 · Accepted for this preparation.** In [PR #3](https://github.com/sgttomas/chirality-dispatch/pull/3)
-the owner responded “Accepted, proceed accordingly.” to
+**G1 · Accepted for Group 2.** [PR #3](https://github.com/sgttomas/chirality-dispatch/pull/3)
+records the owner’s response “Accepted, proceed accordingly.” to
 [Group 1](https://github.com/sgttomas/chirality-dispatch/commit/1dd0b1dad8934bfe1cc0f4514f7e270f1ffee619)
 and the Q1 recommendation. The basis, 97 classifications, vocabulary, five
 objectives and structural signals below carry forward. The owner directs
 model and effort per assignment. Use only explicit owner-set project
 defaults for omissions. The exact controls remain open.
 
+**G2 · Accepted for Group 3.** The same PR records the owner’s response
+“I accept group 2, proceed accordingly.” to
+[Group 2 at `732b1047578c22257519c9e1925dc94f2931a967`](https://github.com/sgttomas/chirality-dispatch/commit/732b1047578c22257519c9e1925dc94f2931a967).
+This covers the division, structure, shared changes and examinations below.
+Keep proof discovery separate from TASK operations. Proceed without a
+coupled core. Retain the native, practitioner and load comparisons as
+distinct exercises, subject to Q1–Q9.
+
 ## Basis and decision log
 
 - **B1 · Accepted product intent.** The sole normative source is
   [docs/PRD.md at merge 12852c6](https://github.com/sgttomas/chirality-dispatch/blob/12852c6fdd83a35298ee307fb2c5eb0dcf76c5f6/docs/PRD.md).
-  In [PR #1, checkpoint B](https://github.com/sgttomas/chirality-dispatch/pull/1),
-  the owner said “This PRD is accepted.  Proceed accordingly.” This covers the
+  [PR #1, checkpoint B](https://github.com/sgttomas/chirality-dispatch/pull/1),
+  records “This PRD is accepted.  Proceed accordingly.” This covers the
   whole document at `3acbfd9a9e6b700f670d7375ee6c2cbbed74fdfc`, including
   D-01 through D-13, with no annexes. The original draft label is historical.
   PR #1 records independent static examination of that revision after the decision.
@@ -41,7 +50,7 @@ defaults for omissions. The exact controls remain open.
   The current guides include the later qualification clarification.
 - **Method.** WORKING_ITEMS uses
   [software-decomp, Chirality Library 5.4.0](https://github.com/sgttomas/chirality-library/tree/f07ba047d05c061531b3fb4cf20a43d592a39fdc/skills/software-decomp).
-  Group 2 builds directly on the accepted Group 1 commit below.
+  G2 is the direct successor of G1. This candidate builds on G2.
 
 ### Shared constraints
 
@@ -143,7 +152,7 @@ B1 lines 43–76 and 285–303 place direction in T3 Code, assignment and shared
 capacity in Dispatch, local sessions in stock Pi and inference and prefix
 caching in oMLX. Dispatch uses MCP toward T3 and Pi’s private RPC toward the worker.
 Projects supply materials and checks. The following observations use E1
-paths and revisions. They identify decisions a later proposal must address.
+paths and revisions. They explain the boundaries and departures addressed below.
 
 | SourceRef at E1 | Observation and consequence |
 | --- | --- |
@@ -192,33 +201,35 @@ partial contributions. The objective comparisons below judge the whole.
 [ContextBudgetQA.csv](ContextBudgetQA.csv) identifies the risk and the
 bounded comparison for each assignment. An L keeps one decision under test
 across several parts. Its reader needs the listed contracts and case, not the
-whole implementation. Split the proposal for renewed review if the case
-cannot be isolated. A phase hint orders checks, never product importance.
+whole implementation. If the case cannot be isolated, bring a split back
+for review. A phase hint orders checks, never product importance.
 
 ## Product Structure
 
-Full form. The proof has no accepted structure and the product crosses
-process, storage and project boundaries. Rows describe the proposed end state
-in dependency order. Locations for local code are suggested **roots**, subject
-to setup. E1 currently mixes these responsibilities in `src` and `scripts`.
+The full form covers process, storage and project boundaries. Rows give
+the G2 target in dependency order. `accepted` identifies an agreed design
+that still needs building. `exists` identifies a present part or contract.
+`external` identifies an upstream part. The same distinction applies to
+interface standing. Suggested local roots await confirmation at setup.
+E1 currently mixes these responsibilities in `src` and `scripts`.
 External stewardship concerns the selected contract and revision only.
 
 | ModuleID | Name | Responsibility | Hides | StewardPackageID | DependsOn | Runtime | Standing | Locations | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOD-02 | oMLX | Serve inference and cache prefixes. | Token rendering, residency and scheduling | PKG-05 | — | Inference server | external | oMLX | E1 comparison version 0.8.9, subject to Q5. |
 | MOD-01 | Stock Pi | Run the local agent and retain its session. | Session representation and turn engine | PKG-01 | MOD-02 | Pi process | external | @earendil-works/pi-coding-agent | Configured provider uses IF-03. Compare at locked Pi 1.12.0. |
-| MOD-03 | Brief policy | Resolve allowed assignments against supplied project and support facts. | Selection, omission and material rules | PKG-01 | — | Node | proposed | src/brief | Pure decision. Transport authenticates first. |
-| MOD-04 | Capacity policy | Decide whether and which job may run from a snapshot. | Fairness and compatibility policy | PKG-02 | — | Node | proposed | src/capacity | No SQL or wall clock access. |
+| MOD-03 | Brief policy | Resolve allowed assignments against supplied project and support facts. | Selection, omission and material rules | PKG-01 | — | Node | accepted | src/brief | Pure decision. Transport authenticates first. |
+| MOD-04 | Capacity policy | Decide whether and which job may run from a snapshot. | Fairness and compatibility policy | PKG-02 | — | Node | accepted | src/capacity | No SQL or wall clock access. |
 | MOD-05 | Synthetic exercise | Supply the existing packet, fixed review rules and exact verification. | Fixture-specific tasks and checks | PKG-06 | MOD-04 | Node and Pi extension | exists | src/proof | Only proof calls use these rules. |
-| MOD-06 | Job journal | Commit and read scoped jobs, events, turns, claims and effects. | Transactions, indexes, encodings and evolution | PKG-02 | MOD-03, MOD-04, MOD-05 | Node and SQLite | proposed | src/journal | One writer contract even across connections. |
-| MOD-07 | Inference observations | Interpret activity, attributable receipts and request measurements. | Provider units and availability | PKG-05 | MOD-02 | Node, worker and Pi extension | proposed | src/inference | Separate observations from admission policy. |
-| MOD-08 | Pi adapter | Run, resume and converse with the intended session. | RPC vocabulary, tool declarations and prompt rendering | PKG-01 | MOD-01, MOD-03, MOD-05, MOD-07 | Node reader, worker child and Pi extension | proposed | src/pi | Includes the extension across the Pi boundary. |
-| MOD-09 | Worker supervision | Start and drain the worker group and establish cleanup evidence. | Child lifetime, signals and attribution | PKG-02 | MOD-07, MOD-08 | Node supervisor | proposed | src/supervision | Child exit alone is insufficient. |
-| MOD-10 | Thread views | Assemble scoped discovery, reads and evidence comparisons. | Paging, provenance and visibility of gaps | PKG-03 | MOD-06, MOD-08 | Node | proposed | src/threads | Read current session availability without prompting. |
-| MOD-11 | Job coordination | Drive transitions and deliver commands in order. | Timers, turn and effect sequencing | PKG-02 | MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09 | Node | proposed | src/jobs | Takes clocks and worker ports as inputs. |
-| MOD-12 | Project service | Authenticate, bind project configuration and serve scoped MCP operations. | Wire schema, registration and service startup | PKG-01 | MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09, MOD-10, MOD-11 | Node listener | proposed | src/service | One operation catalogue for discovery and routing. |
-| MOD-13 | T3 connection | Bridge project stdio to the remote service and recover requests. | Transport reconnect, keys and assembly | PKG-01 | MOD-12 | Client process | proposed | scripts/connection | No access to local session state. |
-| MOD-14 | Local operations | Inspect evidence and reconcile holds on the Pro. | Operator command format and local checks | PKG-06 | MOD-05, MOD-06, MOD-07, MOD-08, MOD-09, MOD-12 | Local CLI | proposed | scripts/operator | No remote release command. |
+| MOD-06 | Job journal | Commit and read scoped jobs, events, turns, claims and effects. | Transactions, indexes, encodings and evolution | PKG-02 | MOD-03, MOD-04, MOD-05 | Node and SQLite | accepted | src/journal | One writer contract even across connections. |
+| MOD-07 | Inference observations | Interpret activity, attributable receipts and request measurements. | Provider units and availability | PKG-05 | MOD-02 | Node, worker and Pi extension | accepted | src/inference | Separate observations from admission policy. |
+| MOD-08 | Pi adapter | Run, resume and converse with the intended session. | RPC vocabulary, tool declarations and prompt rendering | PKG-01 | MOD-01, MOD-03, MOD-05, MOD-07 | Node reader, worker child and Pi extension | accepted | src/pi | Includes the extension across the Pi boundary. |
+| MOD-09 | Worker supervision | Start and drain the worker group and establish cleanup evidence. | Child lifetime, signals and attribution | PKG-02 | MOD-07, MOD-08 | Node supervisor | accepted | src/supervision | Child exit alone is insufficient. |
+| MOD-10 | Thread views | Assemble scoped discovery, reads and evidence comparisons. | Paging, provenance and visibility of gaps | PKG-03 | MOD-06, MOD-08 | Node | accepted | src/threads | Read current session availability without prompting. |
+| MOD-11 | Job coordination | Drive transitions and deliver commands in order. | Timers, turn and effect sequencing | PKG-02 | MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09 | Node | accepted | src/jobs | Takes clocks and worker ports as inputs. |
+| MOD-12 | Project service | Authenticate, bind project configuration and serve scoped MCP operations. | Wire schema, registration and service startup | PKG-01 | MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09, MOD-10, MOD-11 | Node listener | accepted | src/service | One operation catalogue for discovery and routing. |
+| MOD-13 | T3 connection | Bridge project stdio to the remote service and recover requests. | Transport reconnect, keys and assembly | PKG-01 | MOD-12 | Client process | accepted | scripts/connection | No access to local session state. |
+| MOD-14 | Local operations | Inspect evidence and reconcile holds on the Pro. | Operator command format and local checks | PKG-06 | MOD-05, MOD-06, MOD-07, MOD-08, MOD-09, MOD-12 | Local CLI | accepted | scripts/operator | No remote release command. |
 | MOD-15 | T3 Code | Host the project connection and caller conversations. | Provider and conversation management | PKG-01 | MOD-13 | T3 host | external | T3 Code | Bind to project MCP stdio. Actual host build requires Q6. |
 
 The Pi adapter configures the local worker to
@@ -258,39 +269,39 @@ free changes update affected code together.
 | IF-03 | MOD-02 | network | Inference stream and usage | Identify the selected model and request. Preserve absent fields. | oMLX 0.8.9 completions API | in step | exists | Test actual availability under Q5. |
 | IF-04 | MOD-02 | network | Activity and idle facts | Reject incomplete or inconsistent observations as cleanup proof. | oMLX 0.8.9 activity and status APIs | in step | exists | Compare with E1 activity reader. |
 | IF-32 | MOD-02 | stored format | Local inference endpoint and credential settings | Validate the local endpoint and keep the provider credential out of Dispatch messages to callers. | oMLX 0.8.9 settings as read by E1 src/config.ts | in step | exists | Verify at the service host before relying on the format. |
-| IF-05 | MOD-03 | in-process | Validated brief, explicit inputs and effective worker settings | Resolve each omission only from owner defaults. No substitution. Carry rules, materials, limits, checks and integration responsibility. | DEL-01-01 | free | proposed | Keep request identity separate from resolved settings. |
-| IF-06 | MOD-04 | in-process | Eligible choice or busy from claims, queue and model facts | Respect bounds, fair progress, opt-out and active jobs. | DEL-02-01 | free | proposed | Recheck in the claiming transaction. |
+| IF-05 | MOD-03 | in-process | Validated brief, explicit inputs and effective worker settings | Resolve each omission only from owner defaults. No substitution. Carry rules, materials, limits, checks and integration responsibility. | DEL-01-01 | free | accepted | Keep request identity separate from resolved settings. |
+| IF-06 | MOD-04 | in-process | Eligible choice or busy from claims, queue and model facts | Respect bounds, fair progress, opt-out and active jobs. | DEL-02-01 | free | accepted | Recheck in the claiming transaction. |
 | IF-07 | MOD-05 | in-process | Proof assignment and verifier | Only correct explicit record sets produce counts. Omit unchecked categories. | E1 src/review.ts | free | exists | Includes register verification. |
-| IF-08 | MOD-06 | stored format | Versioned job and evidence records with legacy reader | Retain scoped original request, chosen pair, predecessor, receipts and history through reopen. | DEL-02-02 | versioned | proposed | SQL layout private. Preserve E1 evidence. |
-| IF-09 | MOD-06 | in-process | Atomic scoped receipt, reservation, transitions and recovery | Look up scoped key before resolving defaults. Compare original input including queue consent and omissions. No worker for queued jobs. No replay of uncertain work. | DEL-02-02 | free | proposed | One transaction for claim and status. |
-| IF-10 | MOD-06 | in-process | Ordered event append and scoped read | Enforce client, project and record kind even for exact IDs. Carry thread, job, turn, sequence, origin and typed events for tools, effects, compaction and inference attempts. Retain original answer, completeness and tool and source references. | DEL-03-01 | free | proposed | Compaction never rewrites this record. |
-| IF-11 | MOD-06 | in-process | Operation receipt and reconciliation | Key by job, turn and operation. Commit admission before grant and preserve independent receipts even after cancellation. | DEL-02-05 | free | proposed | Unresolved effects keep the hold. |
-| IF-12 | MOD-07 | in-process | Model activity and cleanup observations | Bind observations to the effective model and launch. Missing identity needs independent evidence. | DEL-02-03 | free | proposed | Includes pressure availability. |
-| IF-13 | MOD-07 | in-process | Per-attempt measurement | Preserve presence and units. Fresh equals total less cached. Time request to first generated token, excluding queue. | DEL-05-02 | free | proposed | Never infer availability from a default zero. |
-| IF-29 | MOD-07 | stored format | Per-launch inference receipt stream between extension and supervisor | Pair start records with distinct request IDs. Missing, partial or duplicate evidence cannot authorize release. | DEL-02-03 | free | proposed | Adopt the E1 requests format behind a shared writer and reader. |
-| IF-14 | MOD-08 | process | Launch request, control and worker events over IPC | Carry frozen brief, thread, job, turn, session intent, operation identity and sequenced events including compaction and per-attempt observations. Preserve exact answer and stop reason. | DEL-01-02 | free | proposed | Isolate worker from unrelated context. |
-| IF-15 | MOD-08 | process | Question and direction exchange | Bind delivery evidence to the exact turn and instruction. Reject stale input. | DEL-04-01 | in step | proposed | Uses Pi RPC and hooks. |
-| IF-16 | MOD-08 | in-process | Resume compatibility and ordered prompt | Verify predecessor and session facts. Expose incompatibility and compaction. Required changes supersede reuse. | DEL-04-02 | free | proposed | No tool replay for prefill. |
-| IF-30 | MOD-08 | process | Operation request, grant or refusal and result between Pi extension and worker | Identify job, turn and tool call including nested calls. Await the durable grant before mutation. An absent outcome remains unknown. | DEL-02-05 | in step | proposed | Relay over IF-14. Keep E1’s proof exchange isolated. |
+| IF-08 | MOD-06 | stored format | Versioned job and evidence records with legacy reader | Retain scoped original request, chosen pair, predecessor, receipts and history through reopen. | DEL-02-02 | versioned | accepted | SQL layout private. Preserve E1 evidence. |
+| IF-09 | MOD-06 | in-process | Atomic scoped receipt, reservation, transitions and recovery | Look up scoped key before resolving defaults. Compare original input including queue consent and omissions. No worker for queued jobs. No replay of uncertain work. | DEL-02-02 | free | accepted | One transaction for claim and status. |
+| IF-10 | MOD-06 | in-process | Ordered event append and scoped read | Enforce client, project and record kind even for exact IDs. Carry thread, job, turn, sequence, origin and typed events for tools, effects, compaction and inference attempts. Retain original answer, completeness and tool and source references. | DEL-03-01 | free | accepted | Compaction never rewrites this record. |
+| IF-11 | MOD-06 | in-process | Operation receipt and reconciliation | Key by job, turn and operation. Commit admission before grant and preserve independent receipts even after cancellation. | DEL-02-05 | free | accepted | Unresolved effects keep the hold. |
+| IF-12 | MOD-07 | in-process | Model activity and cleanup observations | Bind observations to the effective model and launch. Missing identity needs independent evidence. | DEL-02-03 | free | accepted | Includes pressure availability. |
+| IF-13 | MOD-07 | in-process | Per-attempt measurement | Preserve presence and units. Fresh equals total less cached. Time request to first generated token, excluding queue. | DEL-05-02 | free | accepted | Never infer availability from a default zero. |
+| IF-29 | MOD-07 | stored format | Per-launch inference receipt stream between extension and supervisor | Pair start records with distinct request IDs. Missing, partial or duplicate evidence cannot authorize release. | DEL-02-03 | free | accepted | Adopt the E1 requests format behind a shared writer and reader. |
+| IF-14 | MOD-08 | process | Launch request, control and worker events over IPC | Carry frozen brief, thread, job, turn, session intent, operation identity and sequenced events including compaction and per-attempt observations. Preserve exact answer and stop reason. | DEL-01-02 | free | accepted | Isolate worker from unrelated context. |
+| IF-15 | MOD-08 | process | Question and direction exchange | Bind delivery evidence to the exact turn and instruction. Reject stale input. | DEL-04-01 | in step | accepted | Uses Pi RPC and hooks. |
+| IF-16 | MOD-08 | in-process | Resume compatibility and ordered prompt | Verify predecessor and session facts. Expose incompatibility and compaction. Required changes supersede reuse. | DEL-04-02 | free | accepted | No tool replay for prefill. |
+| IF-30 | MOD-08 | process | Operation request, grant or refusal and result between Pi extension and worker | Identify job, turn and tool call including nested calls. Await the durable grant before mutation. An absent outcome remains unknown. | DEL-02-05 | in step | accepted | Relay over IF-14. Keep E1’s proof exchange isolated. |
 | IF-31 | MOD-08 | process | Proof question and marker reply | Publish one complete reply to the intended temporary worker home. | E1 src/lookup.ts | in step | exists | Producer in E1 src/pi-runner.ts. |
-| IF-33 | MOD-08 | in-process | Non-prompting inspection by scoped session binding | Check current session identity, workspace and accessibility using IF-02. Distinguish a known expiry from an inconclusive lookup. Recheck compatibility on launch. | DEL-01-02 | in step | proposed | Pi 1.12.0 SessionManager.findById is best effort. No session path from the caller. |
-| IF-17 | MOD-09 | in-process | Supervised execution and abort | Forward typed IF-14 events intact. Preserve attribution through exit, signal, cleanup and hold. | DEL-02-03 | free | proposed | No dependency on client connection. |
-| IF-18 | MOD-10 | in-process | Status and answer, then search, page, delta and evidence views | Show only TASK records authorized by IF-10. Bind positions to thread and sequence. Identify gaps. No prompt mutation or launch. | DEL-01-03 | free | proposed | Earlier answers remain distinct. |
-| IF-19 | MOD-11 | in-process | Start, wait, direct, stop and continue | Use the authenticated scope, order against expected turn, preserve typed events through IF-10, separate deadlines and suppress late success. | DEL-02-04 | free | proposed | Add commands with their first working cases. |
-| IF-20 | MOD-12 | network | Project MCP operations over HTTPS | Derive scope from connection. Carry submission identity, queue consent, explicit choices, expected turn, instruction identity and read position as applicable. Return prompt receipt, full answer by default and explicit errors. | DEL-01-03 | versioned | proposed | Keep proof discovery separate. |
+| IF-33 | MOD-08 | in-process | Non-prompting inspection by scoped session binding | Check current session identity, workspace and accessibility using IF-02. Distinguish a known expiry from an inconclusive lookup. Recheck compatibility on launch. | DEL-01-02 | in step | accepted | Pi 1.12.0 SessionManager.findById is best effort. No session path from the caller. |
+| IF-17 | MOD-09 | in-process | Supervised execution and abort | Forward typed IF-14 events intact. Preserve attribution through exit, signal, cleanup and hold. | DEL-02-03 | free | accepted | No dependency on client connection. |
+| IF-18 | MOD-10 | in-process | Status and answer, then search, page, delta and evidence views | Show only TASK records authorized by IF-10. Bind positions to thread and sequence. Identify gaps. No prompt mutation or launch. | DEL-01-03 | free | accepted | Earlier answers remain distinct. |
+| IF-19 | MOD-11 | in-process | Start, wait, direct, stop and continue | Use the authenticated scope, order against expected turn, preserve typed events through IF-10, separate deadlines and suppress late success. | DEL-02-04 | free | accepted | Add commands with their first working cases. |
+| IF-20 | MOD-12 | network | Project MCP operations over HTTPS | Derive scope from connection. Carry submission identity, queue consent, explicit choices, expected turn, instruction identity and read position as applicable. Return prompt receipt, full answer by default and explicit errors. | DEL-01-03 | versioned | accepted | Keep proof discovery separate. |
 | IF-21 | MOD-12 | network | Existing six proof tools | Preserve scoped fixed inputs and counts on the proof route. | E1 src/http.ts | frozen | exists | Q4 before replacement. |
-| IF-22 | MOD-12 | stored format | Service and trusted project configuration | Keep credentials local. Distinguish owner defaults, permissions, supported settings, workspace and tools. | DEL-01-03 | versioned | proposed | Read E1 configuration. Q1 controls open. |
-| IF-23 | MOD-12 | command line | Local service start and stop | Recover durable work and holds before claiming. Drain on stop. | DEL-01-03 | in step | proposed | Check against installer. |
-| IF-24 | MOD-13 | process | Project stdio MCP bridge | Distinguish new submission and recovery for either caller. Keep credentials out of messages. Reassemble long returns without repeating work. | DEL-01-04 | in step | proposed | Follow MCP and IF-20. |
-| IF-25 | MOD-13 | stored format | Pending request and read positions | Persist a distinct attempt before sending. Recover by explicit intent under the same connection, never by brief or transport ID alone. Recover the same key after disconnect. | DEL-01-04 | versioned | proposed | Distinct new requests can have identical briefs. |
+| IF-22 | MOD-12 | stored format | Service and trusted project configuration | Keep credentials local. Distinguish owner defaults, permissions, supported settings, workspace and tools. | DEL-01-03 | versioned | accepted | Read E1 configuration. Q1 controls open. |
+| IF-23 | MOD-12 | command line | Local service start and stop | Recover durable work and holds before claiming. Drain on stop. | DEL-01-03 | in step | accepted | Check against installer. |
+| IF-24 | MOD-13 | process | Project stdio MCP bridge | Distinguish new submission and recovery for either caller. Keep credentials out of messages. Reassemble long returns without repeating work. | DEL-01-04 | in step | accepted | Follow MCP and IF-20. |
+| IF-25 | MOD-13 | stored format | Pending request and read positions | Persist a distinct attempt before sending. Recover by explicit intent under the same connection, never by brief or transport ID alone. Recover the same key after disconnect. | DEL-01-04 | versioned | accepted | Distinct new requests can have identical briefs. |
 | IF-26 | MOD-13 | command line | Project registration | Use existing client identity and private credential reference. | E1 scripts/t3.ts | in step | exists | Check old invocation. |
-| IF-27 | MOD-14 | command line | Inspect and reconcile | Local evidence only. Require positive release evidence and preserve unknown job status. | DEL-06-02 | versioned | proposed | Check historical evidence and simulated receipts. |
+| IF-27 | MOD-14 | command line | Inspect and reconcile | Local evidence only. Require positive release evidence and preserve unknown job status. | DEL-06-02 | versioned | accepted | Check historical evidence and simulated receipts. |
 | IF-28 | MOD-15 | process | Project MCP client and conversation access | Use the configured project connection across conversations. | MCP stdio transport specification 2025-11-25 | in step | exists | Project behaviour needs native confirmation under Q6. |
 
 ## Allocation
 
 Marks describe writes, including contract definitions. Existing code
-incorporated into a proposed part counts as a change. The proof route
+incorporated into a target part counts as a change. The proof route
 keeps its fixed exercise while sharing admission, supervision and storage.
 A later capability changes the single catalogue with its first actual
 implementation. No extension mechanism or parallel replacement service
@@ -350,8 +361,11 @@ Other cases use their own fixtures. If the common caller harness must
 change, extend one revision at a time in the MOD-12 order, then DEL-06-03.
 Keep captured synthetic reference expectations fixed until an explicit
 comparison against the prior cases. No private captures enter the repository.
-DEL-01-03 owns service registration examples, DEL-01-04 the caller example
-and DEL-06-04 their reconciliation in operator guidance, in that order.
+
+- Registration examples and guidance order: DEL-01-03 > DEL-01-04 > DEL-06-04.
+  Carry the service example into the caller example and reconcile both in
+  the operator guidance.
+
 No dependency upgrade is assumed. If a pin must change, WORKING_ITEMS
 serializes edits to the authored manifest before dependent checks and
 regenerates the lock with npm. Never merge generated contents by hand.
@@ -379,7 +393,7 @@ describe proposed observations under the existing acceptance boundary.
 | U | P plus synthetic raw usage frames, timestamps and expected totals made by DEL-05-02. Include missing cache count, measured zero and a hit. Actual rendered tokens and correlated inference observations must come from the operator under Q5 before live claims. |
 | H | Owner and operator supply a separate configured T3 project, authorized disposable service and workspace on the Pro, supported and permitted pair, stock Pi and oMLX with identified versions. Check project visibility and a read-only synthetic brief before the first native run. Availability unverified (Q6). |
 | V | Practitioner and project supply an unseen synthetic case, direct Pi baseline, eligible skill and permitted Pi and cloud caller setups before the validation session (Q8). Keep brief and local choices fixed across callers. |
-| R | Operator supplies representative threads, long responses, co-resident Pi caller, concurrent jobs and isolated eviction, restart and sleep opportunities before the operating trial (Q3, Q5, Q8). No live or shared-system intervention follows from this proposal. |
+| R | Operator supplies representative threads, long responses, co-resident Pi caller, concurrent jobs and isolated eviction, restart and sleep opportunities before the operating trial (Q3, Q5, Q8). The plan grants no live or shared-system access. |
 
 **What the fixtures reveal.** E1's loopback runner and the journal tested
 separately each retained 8,192 of 8,196 synthetic characters. Both boundaries
@@ -432,7 +446,7 @@ history from Pi's current prompt. A session-only history would lose access
 after expiry or compaction. An answer-only history would lose the grounds
 for a correction.
 
-**Coupling decision.** Propose no coupled core. The launch can be compared
+**Coupling decision.** G2 specifies no coupled core. The launch can be compared
 against a recorded brief and a synthetic stream, the journal against the
 same ordered events, and the caller against a dropped response. A shared
 identity does not require simultaneous construction. The operation admission
@@ -505,22 +519,22 @@ exists, use the recorded example and repeat against it when first connected.
 
 ## Open issues
 
-| ID | Decision or missing evidence | Consequence and proposed treatment |
+| ID | Decision or missing evidence | Consequence and accepted treatment |
 | --- | --- | --- |
 | Q1 | Exact owner controls, SOW-093 | Owner settles the presentation before finalizing project settings. DEL-01-01 and DEL-01-03 can use explicit test values without committing to presentation controls. No change to the accepted selection rule. |
 | Q2 | Retention, SOW-094 | Owner and operator agree separate find, read and resume horizons before turnover reliance. DEL-03-02 and DEL-04-02 use present, missing and expired fixtures without picking a duration. |
 | Q3 | Representative operating limits, SOW-095 | Owner decides after the operator proposes limits from DEL-05-04. No service target follows from Phase 4. |
-| Q4 | Compatibility, SOW-076 and SOW-078 | Keep the old discovery surface separate from the proposed versioned route on one service. Adding tools in place breaks exact discovery checks. Operator inventories installed callers and records with DEL-06-03 before replacement. |
+| Q4 | Compatibility, SOW-076 and SOW-078 | Keep the old discovery surface separate from the versioned TASK route on one service. Adding tools in place breaks exact discovery checks. Operator inventories installed callers and records with DEL-06-03 before replacement. |
 | Q5 | Upstream measurements, SOW-062, SOW-066 and SOW-068 | Operator and implementation lead verify attempt identity even on retries without headers, raw stream coverage and field presence, first generated token and rendered tokens before the live comparison. If absent, report missing evidence and revisit observation support before claiming reuse. |
 | Q6 | Native trial inputs | Owner and operator identify the participating T3 build, configured project, permitted pair, versions and isolated service before H. The existing synthetic installation is insufficient. Verify how the caller recovers a particular attempt across reconnects and check context limits and full retrieval. |
 | Q7 | Present dependency departures | WORKING_ITEMS checks each named repair under Product Structure against imports, SQL readers and original cases. Carry the departures until those changes are verified. |
-| Q8 | Cost of native and human comparisons | Owner decides whether to carry the first native trial, DEL-03-04 and DEL-05-04 as separate scheduled comparisons. Recommend keeping them. Fixtures cannot establish usability, live attribution or representative limits. |
+| Q8 | Cost of native and human comparisons | G2 retains the first native trial, DEL-03-04 and DEL-05-04 separately. WORKING_ITEMS coordinates availability with the practitioner and operator before each run. Timing and resources remain open. Fixtures cannot establish usability, live attribution or representative limits. |
 | Q9 | Ordinary tool effects | DEL-02-05 must demonstrate an observable admission point and receipts for each supported kind of change before relying on it. Where Pi or a tool cannot establish an outcome, preserve uncertainty and refer it to the operator. The simulated marker cannot qualify real writes. |
 
 ## Coverage & Telemetry
 
-Group 2 proposal revision 1, 2027-01-01, based on G1. The PR identifies
-the exact head. All counts concern the proposal.
+Group 3 candidate revision 1, 2027-01-01, based on G2. PR #3 identifies
+the candidate commit. Counts describe the division of work.
 
 | Measure | Value |
 | --- | --- |
@@ -532,16 +546,58 @@ the exact head. All counts concern the proposal.
 | ModulesWithoutSteward, InterfacesWithoutOneDefiner | None, none |
 | ContendedModules | 9, see [writer counts and treatments](#contended-modules) |
 | ContendedModulesWithoutTreatment | None |
-| OpenIssuesByType | 3 owner choices Q1–Q3, 4 evidence gaps Q4–Q6 and Q9, 1 structural issue Q7, 1 cost decision Q8 |
+| OpenIssuesByType | 3 owner choices Q1–Q3, 4 evidence gaps Q4–Q6 and Q9, 1 structural issue Q7, 1 trial scheduling condition Q8 |
 
 ## Companion inventory
 
-| File | Package role | Authority within this proposal |
+| File | Package role | Authority within this candidate |
 | --- | --- | --- |
 | Decomposition.md | Working surface | Basis, vocabulary, objectives, packages, structure, examinations, exceptions and decisions |
 | [ScopeLedger.csv](ScopeLedger.csv) | Authoritative companion register | SSOW, sources, classifications, homes and mappings |
 | [Deliverables.csv](Deliverables.csv) | Authoritative companion register | Contribution descriptions, owners, artifacts, scope, objectives, sizes and order hints |
 | [ContextBudgetQA.csv](ContextBudgetQA.csv) | Authoritative companion register | Size comparisons, risks and actions |
 
-There are no derived publications. The accepted PRD and G1 govern. Group 2
-awaits the owner's decision. Independent audit and downstream use come later.
+There are no derived publications. B1 governs product intent. G1 and G2
+identify the accepted inputs to the pending Group 3 decision.
+
+## Setup handoff
+
+After independent audit and owner acceptance, compare all four files with
+the audited commit before integration and with the actual merge afterward.
+A concurrent change to the decomposition requires a new candidate and
+repetition of affected checks, audit and decisions. Withhold handoff on
+any difference. Give [project-setup](https://github.com/sgttomas/chirality-library/blob/f07ba047d05c061531b3fb4cf20a43d592a39fdc/skills/project-setup/resources/current-project.md)
+PR #3, the audited and merge commits, the owner's words and covered
+portions, the selected activation scope and the conditions below.
+
+- Use the registered names and numeric IDs throughout. For example,
+  `DEL-02-02` belongs under `execution/PKG-02/DEL-02-02/`. Its scope
+  in `ScopeOfWork.md` uses that `deliverable_id` and the package, scope
+  and objective references from its register row. In `deliverable.yaml`,
+  use the same `id` and the name **Durable claim**. Preserve anticipated
+  artifacts, responsibility and verification inputs. OUT and TBD have homes only.
+- Carry Product Structure, Interface Register and Allocation together
+  into `execution/PRODUCT_STRUCTURE.md` at setup. Keep the target distinct
+  from observed code. Confirm coarse roots and defining artifacts when
+  they exist. Carry Q7 departures and review interface changes against
+  their stated invariants.
+- Use each [examination](#examination-and-integrated-path) with its
+  named inputs and the [objective comparisons](#objective-comparisons).
+  Preserve the first planned demonstration, its carriers and the
+  [comparisons to repeat](#repeating-affected-comparisons). A fixture
+  can support a component comparison while the native use still awaits H.
+  V needs a practitioner and unseen work. R needs operator-controlled
+  conditions. Keep Q1–Q9 visible at the use each affects.
+- After local scopes exist, use `dependency-extract` for each consumer's
+  `deliverable.yaml`. Retain the source, required condition and point
+  of use separately. Keep reciprocal uses, unknown sources and technical
+  holds explicit. For example,
+  DEL-03-01 needs the reopened store from DEL-02-02 and the event examples
+  from DEL-01-02 before its round-trip check. DEL-02-04 subsequently needs
+  that recorded result for restart and interruption checks.
+- Carry each adjacent [writer pair](#contended-modules) into the later
+  consumer's needs, preserving distinct uses when a pair recurs. Include
+  the registration examples. Check the conditional harness sequence
+  separately if it changes. Compare the expected IDs and pairs with those
+  the setup checker actually reads. A phase hint or module dependency alone
+  establishes no consumer need. Derive reverse views from the declarations.
