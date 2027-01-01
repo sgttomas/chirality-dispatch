@@ -15,8 +15,8 @@ Verify the package name `chirality-dispatch` and the local project lineage with
 Distinguish an incomplete history from a different repository. The installed
 service on the Pro is outside this checkout.
 
-Run `git status --short --branch` and `git rev-parse HEAD`. Check the origin
-identity privately. Only for a verified Dispatch origin, refresh without
+Run `git status --short --branch` and `git rev-parse HEAD`. Verify privately that
+origin identifies `sgttomas/chirality-dispatch` on GitHub. Refresh that origin without
 switching branches or modifying local work.
 
 ```sh
@@ -24,7 +24,7 @@ git fetch origin refs/heads/main:refs/remotes/origin/main &&
   git rev-parse origin/main &&
   git rev-list --left-right --count HEAD...origin/main &&
   git diff --stat HEAD origin/main -- init-prompt.md AGENTS.md CLAUDE.md README.md \
-    tools/check_entry.py docs/PRD.md docs/contract.md docs/qualification.md \
+    .github/workflows/checks.yml tools/check_entry.py docs/PRD.md docs/contract.md docs/qualification.md \
     docs/phase2.md docs/phase4.md docs/operations.md
 ```
 

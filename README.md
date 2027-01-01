@@ -2,11 +2,15 @@
 
 [Dispatch Agent 0 startup](init-prompt.md) · [Project instructions](AGENTS.md)
 
-The [draft product requirements](docs/PRD.md) propose letting T3 agents,
-including those using Pi, delegate to an independent Pi TASK worker, read
-the full answer and inspect or continue the worker's thread through Dispatch.
-The instructions below apply to the synthetic proof, which returns verified
-counts and keeps worker answers on the Pro.
+The [product requirements](docs/PRD.md) describe how practitioners can
+direct their own local models through independent Pi TASK workers from
+T3 Code. [PR #1](https://github.com/sgttomas/chirality-dispatch/pull/1)
+records acceptance of the complete PRD at `3acbfd9`. Its original draft
+heading remains part of the accepted text.
+
+The instructions below apply to the synthetic proof. It returns verified
+counts and keeps worker answers on the Pro. Full thread access and
+free-form assignments remain product requirements.
 
 ## Running proof
 
@@ -91,3 +95,9 @@ Only trusted synthetic inputs are in scope. A restricted tool list and a clean e
 do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
 Real project data, project writes, arbitrary instructions and additional profiles
 are outside this proof.
+
+## Licence
+
+Chirality Dispatch is available under the [MIT License](LICENSE).
+The shared project instructions include material from Chirality Library,
+also distributed under the [MIT License](docs/library-license.md).

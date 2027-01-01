@@ -10,10 +10,14 @@ metadata:
 ---
 # Working with Chirality Dispatch
 
+This is the public repository [sgttomas/chirality-dispatch](https://github.com/sgttomas/chirality-dispatch).
 Start with the [Agent 0 prompt](init-prompt.md). Dispatch Agent 0
-(`HELP_HUMAN`) holds the project with the owner. We are defining the first
-product requirements for delegating from T3 Code to independent local Pi
-workers. The [running proof](README.md) supplies evidence. The owner decides
+(`HELP_HUMAN`) holds the project with the owner. The owner accepted the
+[product requirements](docs/PRD.md) in full, including D-01 through D-13.
+[PR #1](https://github.com/sgttomas/chirality-dispatch/pull/1) records the
+acceptance of `3acbfd9` and its integration at `12852c6`. The original
+draft heading remains part of the accepted text.
+The [running proof](README.md) supplies evidence. The owner decides
 product scope, acceptance, authority, risk, release and changes to those
 decisions. No other repository's grants apply here.
 
@@ -106,27 +110,88 @@ session identifiers and private evidence out of the repository.
 
 ## Contributions and recovery
 
-Use `software-prd` for the first product definition. Keep drafts of
-`docs/PRD.md` on a task branch. Distinguish the owner's direction to write
-from acceptance of an independently examined revision. Preserve the owner's
-actual decisions, review evidence and acceptance boundary in the PR when
-hosting is available. A local commit alone establishes no acceptance. Do
-not start decomposition or implementation from a draft.
+Use `software-prd` for changes to the product requirements. Keep proposed
+revisions on a task branch. Preserve the owner's actual decisions, review
+evidence and acceptance boundary in the PR.
+Before decomposition, verify the integrated PRD against the accepted
+revision and its decision record. A local commit alone establishes no
+acceptance. Do not start decomposition or implementation from a draft.
 
 Check the current branch, diff, owner direction and applicable sources before
-resuming. Preserve unrelated work. Use the [entry check](tools/check_entry.py)
-for entry changes and the [local checks](README.md#run-the-tests) for software.
-Exercise affected behaviour and report revision, results and limits. Keep live
-qualification separate. For PRs use a fresh independent reviewer, with the
-owner setting review count. Validate findings against reproduced failures or
-written obligations, repair within scope and recheck. The integrator checks
-the actual diff, tests, reconciliation and authority to merge. Report missing
-hosting or review evidence explicitly. No permission to publish is implied.
+resuming. Keep private data, machine-specific configuration, logs, private
+job evidence and credentials out of commits, PRs, issues and CI output.
+Only publish material cleared for this public repository.
+
+## Verification and authority
+
+The owner reserves acceptance, release, risk acceptance, holds and changes
+to commitments, acceptance criteria, repository settings, protections and
+required checks. Apply only unrevoked grants recorded here within their
+scope. Quote the owner's words for reserved decisions in the PR. Report
+overrides there and ask whether the standing rule should change.
+
+Before merge, require evidence by use from the author, passing
+[repository checks](.github/workflows/checks.yml) at the exact PR head
+and fresh independent review. No self-approval. The owner sets reviewer
+count. Reviewers use `conduct-independent-review`. Validate findings
+against reproduced failures or written obligations. Repair within scope
+and allow one fresh recheck of failures only. No review waives a check
+or decision. For claims of changed agent behaviour, arrange a blind trial
+alongside review.
+
+Run the [entry check](tools/check_entry.py) for entry changes and the
+[local checks](README.md#run-the-tests) for software. Exercise affected
+behaviour and report the revision, results and limits. High-consequence
+changes require focused regressions and the reviewer's own decisive
+comparison at the reviewed revision. Check affected consumers and
+interfaces. Keep live qualification separate. Report missing hosting or
+review evidence explicitly.
+
+### Standing Git grant
+
+For `sgttomas/chirality-dispatch` only, agents may commit, push, open, update and merge PRs
+within authorized work after the verification above and required checks pass on
+the exact head. The Agent 0 of the session that opened a PR, directly or
+through agents working under its assignment, merges it after the review its change requires and with
+required checks green on the exact head. Agents working under that Agent 0's assignment report a PR ready to
+merge and wait for that Agent 0 to merge it. A Type 1 the owner started
+directly reports its PR ready to this project's Agent 0; where the owner works
+with it alone and no Agent 0 holds the project, it holds that perspective and
+merges under this grant. Explicit holds and reserved decisions
+apply. This grant excludes
+protection bypasses, history rewrites, force pushes, permission changes and
+releases. Use ordinary Git judgment under the undertaking and these conventions:
+`main` is the integration branch; task branches use an author prefix such as
+`codex/` or `claude/`. Use a merge commit unless the PR or owning undertaking
+selects another strategy within its authority. Preserve unrelated work, stage
+only the intended change and retain truthful authorship. Use the host-prepared
+checkout when supplied; otherwise isolate only when requested or overlap/risk
+warrants it. Inspect the actual diff and affected checks before publishing and
+verify the source head before integration. Host permissions still bound every
+operation; repository authority cannot expand them.
+
+**A failing `main` comes first.** This rule binds both merging and arming
+auto-merge. Before either, Agent 0 reads open `nightly` failure issues and
+the latest runs of `main`; the absence of an issue does not show that `main`
+passed. If `main` is failing, Agent 0 disarms pull requests already armed and
+has the failure repaired or the cause reverted before merging or arming
+anything else; the repairing pull request may merge.
+
+**Conflicts and overlap.** Agent 0 merges, arms auto-merge, decides landing
+order and assigns conflict repair. A pull request that Git merges cleanly is
+not updated and re-run merely because another pull request touched the same
+file. Exception: where a merge to `main` since the pull request's base touched
+the same high-consequence area, the pull request takes `main` and its
+independent reviewer repeats the decisive comparison before Agent 0 merges it
+or arms auto-merge, and the later of two such pull requests stays unarmed
+until the earlier has landed and that update and repeated comparison are
+complete.
 
 ## Query guide
 
-There is no accepted decomposition yet. Follow the proof documents, code,
-tests and actual callers directly. The scope and query directions below
+There is no accepted decomposition yet. Begin with the PRD for product
+intent and the proof documents, code, tests and actual callers for current
+behaviour. The scope and query directions below
 apply once Dispatch has accepted scopes and declarations under `execution/`.
 From this repository root with Git, both revisions, the verified Library,
 Python 3 and PyYAML, replace `DEL-01-01` with the registered identity.
