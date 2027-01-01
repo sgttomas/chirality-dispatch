@@ -3,18 +3,30 @@ import { config, localModel, database, stateDir } from './config.ts';
 import { Dispatch } from './dispatch.ts';
 import { Ledger } from './ledger.ts';
 import { listener } from './http.ts';
-import { piExecutor } from './worker.ts';
+import { piExecutor, taskExecutor } from './worker.ts';
+import { scopeOf } from './service/identity.ts';
+import type { ProjectPolicy } from './brief/index.ts';
 
 process.umask(0o077);
 const cfg = config();
 const ledger = new Ledger(database);
 const local = localModel(cfg.model);
-const dispatch = new Dispatch(ledger, piExecutor(local, stateDir));
+const policies = new Map<string, ProjectPolicy>();
+for (const client of cfg.clients) {
+  if (client.task) {
+    const { version, ...policy } = client.task;
+    policies.set(scopeOf(client), policy);
+  }
+}
+const dispatch = new Dispatch(ledger, piExecutor(local, stateDir), 300_000, 1500, {
+  policy: (scope) => policies.get(scope),
+  execute: taskExecutor(local, stateDir),
+});
 let unwatch: (() => void) | undefined;
 const server = listener(dispatch, cfg.clients, cfg.publicHost);
 server.listen(cfg.port, '127.0.0.1', () => {
-  ledger.configure(cfg.capacity);
-  ledger.recover(new Set(cfg.clients.map((c) => JSON.stringify([c.client, c.project]))));
+  ledger.configure(cfg.capacity, cfg.model);
+  dispatch.recover(new Set(cfg.clients.map(scopeOf)), new Set(policies.keys()));
   unwatch = watchCapacity(dispatch, ledger, local, cfg.capacity.workers);
   console.log('Dispatch ready');
 });
