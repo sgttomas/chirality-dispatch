@@ -35,6 +35,9 @@ export class Tasks {
       job TEXT PRIMARY KEY REFERENCES jobs(id), version INTEGER NOT NULL CHECK(version=1),
       thread TEXT NOT NULL, turn INTEGER NOT NULL, launch TEXT UNIQUE NOT NULL,
       effort TEXT NOT NULL, predecessor TEXT, result TEXT, UNIQUE(thread,turn));
+    CREATE TABLE IF NOT EXISTS task_events(
+      job TEXT REFERENCES task_jobs(job), sequence INTEGER NOT NULL, entry TEXT NOT NULL,
+      PRIMARY KEY(job,sequence));
     `);
   }
   has(id: string) {
@@ -73,6 +76,40 @@ export class Tasks {
       effort: String(row.effort),
       ...(row.reason ? { reason: String(row.reason) } : {}),
     };
+  }
+  append(scope: string, event: TaskEntry) {
+    const { thread, job, turn, launch, sequence } = event;
+    const row = this.db
+      .prepare(
+        `INSERT INTO task_events(job,sequence,entry)
+      SELECT t.job,?,? FROM task_jobs t JOIN jobs j ON j.id=t.job
+      WHERE j.scope=? AND t.job=? AND t.thread=? AND t.turn=? AND t.launch=?
+      AND j.status IN ('running','draining') AND j.held=1
+      AND ?=1+COALESCE((SELECT MAX(sequence) FROM task_events WHERE job=t.job),0)`,
+      )
+      .run(sequence, JSON.stringify(event), scope, job, thread, turn, launch, sequence);
+    return row.changes === 1;
+  }
+  history(scope: string, id: string): TaskEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT e.entry FROM task_events e JOIN jobs j ON j.id=e.job
+      JOIN task_jobs t ON t.job=j.id WHERE j.scope=? AND e.job=? ORDER BY e.sequence`,
+      )
+      .all(scope, id);
+    return rows.map((row) => JSON.parse(String(row.entry)));
+  }
+  result(scope: string, id: string): TaskResult | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT t.result FROM task_jobs t JOIN jobs j ON t.job=j.id
+      WHERE j.scope=? AND t.job=? AND t.version=1`,
+      )
+      .get(scope, id);
+    if (row?.result) return JSON.parse(String(row.result));
+  }
+  saveResult(id: string, result: TaskResult) {
+    this.db.prepare('UPDATE task_jobs SET result=? WHERE job=?').run(JSON.stringify(result), id);
   }
   submit(
     scope: string,
@@ -127,3 +164,32 @@ export class Tasks {
     return { view: this.read(scope, id), created };
   }
 }
+
+export type TaskEntry = {
+  thread: string;
+  job: string;
+  turn: number;
+  launch: string;
+  sequence: number;
+  origin: 'pi' | 'worker' | 'provider' | 'tool' | 'caller' | 'dispatch';
+  kind:
+    | 'session'
+    | 'message'
+    | 'tool_call'
+    | 'operation'
+    | 'tool_result'
+    | 'attempt'
+    | 'compaction'
+    | 'error'
+    | 'direction'
+    | 'effect'
+    | 'check'
+    | 'answer';
+  data: unknown;
+};
+export type TaskResult = {
+  answer: string;
+  stop: string;
+  complete: boolean;
+  origin: 'worker';
+};

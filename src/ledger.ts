@@ -1,6 +1,6 @@
 import { Admission } from './admission.ts';
 import type { Capacity, Priority } from './capacity/index.ts';
-import { Tasks, type TaskReceipt } from './journal/tasks.ts';
+import { Tasks, type TaskEntry, type TaskReceipt } from './journal/tasks.ts';
 import type { ProjectPolicy, TaskInput } from './brief/index.ts';
 import {
   checkTurn,
@@ -20,6 +20,8 @@ import { role, records, assignment, type Order } from './register.ts';
 export type Outcome = {
   clean: boolean;
   answer?: string;
+  stop?: string;
+  refusal?: string;
   failure?: 'worker_error' | 'invalid_tool' | 'unconfirmed' | 'invalid_answer';
 };
 type Status =
@@ -90,6 +92,15 @@ export class Ledger {
   }
   taskBinding(scope: string, id: string) {
     return this.tasks.binding(scope, id);
+  }
+  appendTask(scope: string, event: TaskEntry) {
+    return this.tasks.append(scope, event);
+  }
+  taskHistory(scope: string, id: string) {
+    return this.tasks.history(scope, id);
+  }
+  taskResult(scope: string, id: string) {
+    return this.tasks.result(scope, id);
   }
   readTask(scope: string, id: string) {
     return this.tasks.read(scope, id);
@@ -427,6 +438,11 @@ export class Ledger {
       } else if (row.status === 'draining') {
         state = row.reason === 'cancel_requested' ? 'cancelled' : 'failed';
         reason = row.reason;
+      } else if (this.tasks.has(id)) {
+        const complete =
+          !result.failure && !result.refusal && result.stop === 'stop' && result.answer !== undefined;
+        state = complete ? 'completed' : 'failed';
+        if (!complete) reason = result.refusal ?? result.failure ?? 'incomplete';
       } else if (t?.effect === 'unknown') {
         state = 'unknown';
         reason = 'receipt_missing';
@@ -449,13 +465,22 @@ export class Ledger {
         state = findings ? 'completed' : 'verification_failed';
         if (!findings) reason = 'invalid_answer';
       }
+      const isTask = this.tasks.has(id);
+      if (isTask && result.answer !== undefined) {
+        this.tasks.saveResult(id, {
+          answer: result.answer,
+          stop: result.stop ?? 'unknown',
+          complete: state === 'completed',
+          origin: 'worker',
+        });
+      }
       this.db
         .prepare('UPDATE jobs SET status=?,held=?,reason=?,answer=?,findings=? WHERE id=?')
         .run(
           state,
           Number(state === 'unknown' || t?.effect === 'unknown'),
           reason,
-          result.answer?.slice(0, 8192) ?? null,
+          isTask ? null : (result.answer ?? null),
           findings ? JSON.stringify(findings) : null,
           id,
         );
