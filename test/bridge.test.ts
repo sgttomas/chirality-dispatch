@@ -405,98 +405,132 @@ async function single(url: string, path: string, name: string, args: object) {
   return JSON.parse(body);
 }
 
-for (const negative of ['busy', 'refused']) {
-  test(
-    'a delayed ' + negative + ' response cannot replace a recovered receipt across processes',
-    { timeout: 30000 },
-    async (t) => {
-      const path = directory(t);
-      const pair = { model: 'first', effort: 'low' } as const;
-      const policy: ProjectPolicy = {
-        workspace: path,
-        duties: 'Check.',
-        rules: 'Read only.',
-        tools: [],
-        defaults: pair,
-        permitted: negative === 'refused' ? [] : [pair],
-        supported: [pair],
-      };
-      const ledger = new Ledger(':memory:');
-      if (negative === 'busy') ledger.throttle(0);
-      const launches: string[] = [];
-      const dispatch = new Dispatch(ledger, async () => assert.fail(), 300000, 1500, {
-        policy: () => policy,
-        execute: async ({ job }) => {
-          launches.push(job);
-          return { clean: true, answer: 'Qualified.', stop: 'stop' };
-        },
-      });
-      t.after(async () => {
-        await dispatch.stop();
-        ledger.close();
-      });
-      const service = await serve(
-        t,
-        listener(dispatch, [
-          { client: 'one', project: 'same', sha256: hash(token), task: { ...policy, version: 1 } },
-        ]),
-      );
-      const delayed = Promise.withResolvers<string>();
-      const release = Promise.withResolvers<void>();
-      t.after(() => release.resolve());
-      const keys: string[] = [];
-      const url = await serve(
-        t,
-        createServer(async (req, res) => {
-          if (req.method !== 'POST') return res.writeHead(405).end();
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const params = JSON.parse(body).params;
-          const response = await fetch(service, {
-            method: 'POST',
-            body,
-            headers: {
-              authorization: req.headers.authorization!,
-              accept: 'application/json, text/event-stream',
-              'content-type': 'application/json',
-              'mcp-protocol-version': String(req.headers['mcp-protocol-version'] ?? '2025-11-25'),
-            },
-          });
-          const result = await response.text();
-          if (params?.name === 'start_task') {
-            keys.push(params.arguments.client_request_id);
-            if (keys.length === 1) {
-              delayed.resolve(JSON.parse(result).result.structuredContent.status);
-              await release.promise;
+for (const negative of ['busy', 'refused'])
+  for (const delivery of ['confirmed', 'lost', 'lost twice', 'never accepted']) {
+    test(
+      'delayed ' + negative + ' across processes with recovery ' + delivery,
+      { timeout: 30000 },
+      async (t) => {
+        const path = directory(t);
+        const pair = { model: 'first', effort: 'low' } as const;
+        const policy: ProjectPolicy = {
+          workspace: path,
+          duties: 'Check.',
+          rules: 'Read only.',
+          tools: [],
+          defaults: pair,
+          permitted: negative === 'refused' ? [] : [pair],
+          supported: [pair],
+        };
+        const ledger = new Ledger(':memory:');
+        if (negative === 'busy') ledger.throttle(0);
+        const launches: string[] = [];
+        const dispatch = new Dispatch(ledger, async () => assert.fail(), 300000, 1500, {
+          policy: () => policy,
+          execute: async ({ job }) => {
+            launches.push(job);
+            return { clean: true, answer: 'Qualified.', stop: 'stop' };
+          },
+        });
+        t.after(async () => {
+          await dispatch.stop();
+          ledger.close();
+        });
+        const service = await serve(
+          t,
+          listener(dispatch, [
+            { client: 'one', project: 'same', sha256: hash(token), task: { ...policy, version: 1 } },
+          ]),
+        );
+        const delayed = Promise.withResolvers<string>();
+        const release = Promise.withResolvers<void>();
+        t.after(() => release.resolve());
+        const keys: string[] = [];
+        const lookups: string[] = [];
+        let acceptedId: string | undefined;
+        const url = await serve(
+          t,
+          createServer(async (req, res) => {
+            if (req.method !== 'POST') return res.writeHead(405).end();
+            let body = '';
+            for await (const chunk of req) body += chunk;
+            const params = JSON.parse(body).params;
+            const response = await fetch(service, {
+              method: 'POST',
+              body,
+              headers: {
+                authorization: req.headers.authorization!,
+                accept: 'application/json, text/event-stream',
+                'content-type': 'application/json',
+                'mcp-protocol-version': String(req.headers['mcp-protocol-version'] ?? '2025-11-25'),
+              },
+            });
+            const result = await response.text();
+            if (params?.name === 'task_status' && params.arguments.request) {
+              lookups.push(params.arguments.request.client_request_id);
+              if (delivery === 'lost twice' && lookups.length === 1) return res.destroy();
             }
+            if (params?.name === 'start_task') {
+              keys.push(params.arguments.client_request_id);
+              if (keys.length === 1) {
+                delayed.resolve(JSON.parse(result).result.structuredContent.status);
+                await release.promise;
+              } else if (keys.length === 2) {
+                const receipt = JSON.parse(result).result.structuredContent;
+                assert.equal(receipt.status, 'accepted');
+                acceptedId = receipt.job_id;
+                if (delivery.startsWith('lost')) return res.destroy();
+              }
+            }
+            res.writeHead(response.status, { 'content-type': 'application/json' }).end(result);
+          }),
+        );
+        const start = single(url, path, 'start_task', { brief: 'One job.' });
+        assert.equal(await delayed.promise, negative);
+        const store = connection(url, join(path, 'local'), path);
+        const [attempt] = store.attempts();
+        assert.equal(attempt!.status, 'pending');
+        ledger.throttle(1);
+        policy.permitted = [pair];
+        const recovery = { attempt_id: attempt!.attempt_id };
+        if (delivery !== 'never accepted') {
+          const accepted = await single(url, path, 'recover_task', recovery);
+          if (delivery.startsWith('lost')) {
+            assert.equal(accepted.status, 'unavailable');
+            assert.equal(store.attempts()[0]!.job_id, undefined);
+          } else {
+            assert.ok(accepted.job_id);
+            assert.equal(store.attempts()[0]!.job_id, acceptedId);
           }
-          res.writeHead(response.status, { 'content-type': 'application/json' }).end(result);
-        }),
-      );
-      const start = single(url, path, 'start_task', { brief: 'One job.' });
-      assert.equal(await delayed.promise, negative);
-      const store = connection(url, join(path, 'local'), path);
-      const [attempt] = store.attempts();
-      assert.equal(attempt!.status, 'pending');
-      ledger.throttle(1);
-      policy.permitted = [pair];
-      const recovery = { attempt_id: attempt!.attempt_id };
-      const accepted = await single(url, path, 'recover_task', recovery);
-      assert.ok(accepted.job_id);
-      assert.equal(store.attempts()[0]!.job_id, accepted.job_id);
-      release.resolve();
-      const late = await start;
-      const recovered = await single(url, path, 'recover_task', recovery);
-      assert.equal(recovered.job_id, accepted.job_id);
-      assert.equal(recovered.status, 'completed');
-      assert.equal(late.job_id, accepted.job_id);
-      assert.equal(late.attempt_id, attempt!.attempt_id);
-      assert.deepEqual(keys, [attempt!.client_request_id, attempt!.client_request_id]);
-      assert.deepEqual(launches, [accepted.job_id]);
-      assert.deepEqual(connection(url, join(path, 'other'), path).attempts(), []);
-    },
-  );
-}
+        }
+        release.resolve();
+        const late = await start;
+        if (delivery === 'lost twice') {
+          assert.equal(late.status, 'unavailable');
+          assert.equal(store.attempts()[0]!.status, negative);
+        }
+        const recovered = await single(url, path, 'recover_task', recovery);
+        assert.equal(late.attempt_id, attempt!.attempt_id);
+        if (delivery === 'never accepted') {
+          assert.equal(late.status, negative);
+          assert.equal(recovered.status, negative);
+          assert.deepEqual(keys, [attempt!.client_request_id]);
+          assert.deepEqual(launches, []);
+        } else {
+          assert.ok(acceptedId);
+          assert.equal(recovered.job_id, acceptedId);
+          assert.equal(recovered.status, 'completed');
+          assert.equal(store.attempts()[0]!.job_id, acceptedId);
+          if (delivery !== 'lost twice') assert.equal(late.job_id, acceptedId);
+          assert.deepEqual(keys, [attempt!.client_request_id, attempt!.client_request_id]);
+          assert.deepEqual(launches, [acceptedId]);
+        }
+        const count = delivery === 'never accepted' || delivery === 'lost twice' ? 2 : 1;
+        assert.deepEqual(lookups, Array(count).fill(attempt!.client_request_id));
+        assert.deepEqual(connection(url, join(path, 'other'), path).attempts(), []);
+      },
+    );
+  }
 
 test('existing attempt files and concurrent refusal records preserve the original key and receipt', (t) => {
   const path = directory(t);

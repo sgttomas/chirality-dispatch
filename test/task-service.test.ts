@@ -138,6 +138,16 @@ test(
     assert.equal((await shared.call('task_result', taskId)).job_id, task.job_id);
     assert.equal((await proof.call('submit_job', proofStart)).job_id, exercise.job_id);
     const before = snapshot(task.job_id);
+    assert.deepEqual(await shared.call('task_status', { request: start }), running);
+    assert.deepEqual(await shared.call('task_status', { request: { ...start, queue: false } }), {
+      status: 'conflict',
+    });
+    assert.deepEqual(
+      await shared.call('task_status', { request: { ...start, client_request_id: randomUUID() } }),
+      { status: 'not_found' },
+    );
+    assert.equal((await shared.raw('task_status', { ...taskId, request: start })).isError, true);
+    assert.equal((await shared.raw('task_status', {})).isError, true);
     const taskCalls = (id: Record<string, unknown>) => ({
       task_status: id,
       task_result: id,
@@ -180,6 +190,9 @@ test(
       const taskCaller = index === 0 ? shared : await open(index);
       const proofCaller = index === 0 ? proof : await open(index, '/mcp');
       if (index !== 0) {
+        assert.deepEqual(await taskCaller.call('task_status', { request: start }), {
+          status: 'not_found',
+        });
         assert.deepEqual(await taskCaller.call('start_task', start), { status: 'busy' });
         assert.deepEqual(await proofCaller.call('submit_job', proofStart), { status: 'busy' });
       }

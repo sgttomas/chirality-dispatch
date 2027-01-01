@@ -20,6 +20,13 @@ const terminalMessage = z.object({
   }),
 });
 
+function requestIdentity(key: string, input: TaskInput, predecessor?: string) {
+  // The colon is outside the proof key alphabet, preserving its unique index and old rows.
+  const requestKey = 'task:' + key;
+  const digest = createHash('sha256').update(JSON.stringify({ input, predecessor })).digest('hex');
+  return { requestKey, digest };
+}
+
 export type TaskReceipt = {
   status: string;
   job_id?: string;
@@ -139,6 +146,18 @@ export class Tasks {
   saveResult(id: string, result: TaskResult) {
     this.db.prepare('UPDATE task_jobs SET result=? WHERE job=?').run(JSON.stringify(result), id);
   }
+  private prior(
+    scope: string,
+    { requestKey, digest }: ReturnType<typeof requestIdentity>,
+  ): TaskReceipt | undefined {
+    const row = this.db
+      .prepare('SELECT id,digest FROM jobs WHERE scope=? AND request_key=?')
+      .get(scope, requestKey);
+    if (row) return row.digest === digest ? this.read(scope, String(row.id)) : { status: 'conflict' };
+  }
+  lookup(scope: string, key: string, input: TaskInput): TaskReceipt {
+    return this.prior(scope, requestIdentity(key, taskInput.parse(input))) ?? { status: 'not_found' };
+  }
   submit(
     scope: string,
     key: string,
@@ -147,17 +166,10 @@ export class Tasks {
     predecessor?: string,
   ): { view: TaskReceipt; created: boolean } {
     const input = taskInput.parse(request);
-    const digest = createHash('sha256').update(JSON.stringify({ input, predecessor })).digest('hex');
-    // The colon is outside the proof key alphabet, preserving its unique index and old rows.
-    const requestKey = 'task:' + key;
-    const prior = this.db
-      .prepare('SELECT id,digest FROM jobs WHERE scope=? AND request_key=?')
-      .get(scope, requestKey);
-    if (prior)
-      return {
-        view: prior.digest === digest ? this.read(scope, String(prior.id)) : { status: 'conflict' },
-        created: false,
-      };
+    const identity = requestIdentity(key, input, predecessor);
+    const prior = this.prior(scope, identity);
+    if (prior) return { view: prior, created: false };
+    const { requestKey, digest } = identity;
     if (predecessor !== undefined)
       return { view: { status: 'refused', reason: 'continuation_unavailable' }, created: false };
     const resolution = resolveBrief(input, policy);

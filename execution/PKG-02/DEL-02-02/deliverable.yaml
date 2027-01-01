@@ -8,6 +8,8 @@ code_paths:
   - scripts/bench.ts
 checks:
   - test/claims.test.ts
+  - test/bridge.test.ts
+  - test/task-service.test.ts
   - test/legacy.test.ts
   - test/admission.test.ts
   - test/contract.test.ts

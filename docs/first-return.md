@@ -125,8 +125,11 @@ no job. A timeout can leave the job running. Retry the same attempt.
 A changed request under its key conflicts, including a newly explicit
 default or changed queue consent. An identical retry recovers the original
 thread, job and choices. A delayed refusal cannot replace a receipt
-another conversation has already stored. Missing or ambiguous attempts
-do not create work.
+another conversation has already stored. When a refusal races a lost
+success reply, the bridge uses the service's read-only `task_status` with
+the exact original submission in `request`, including its key. A genuine
+refusal stays refused even after capacity or permission changes. Missing
+or ambiguous attempts do not create work.
 
 Supply model and effort independently. Only an explicit project default
 can fill an omission. The operator supplies supported pairs separately

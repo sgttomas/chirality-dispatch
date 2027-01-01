@@ -26,5 +26,5 @@ export function taskViews(ledger: Ledger, scope: string) {
       next: end === total ? null : end,
     };
   }
-  return { status, result };
+  return { status, result, lookup: ledger.lookupTask.bind(ledger, scope) };
 }

@@ -91,6 +91,9 @@ export class Ledger {
   submitTask(scope: string, key: string, input: TaskInput, policy: ProjectPolicy, predecessor?: string) {
     return this.transaction(() => this.tasks.submit(scope, key, input, policy, predecessor));
   }
+  lookupTask(scope: string, key: string, input: TaskInput) {
+    return this.tasks.lookup(scope, key, input);
+  }
   taskBinding(scope: string, id: string) {
     return this.tasks.binding(scope, id);
   }

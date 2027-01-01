@@ -47,27 +47,33 @@ async function call(client: Client, name: string, args: Reply) {
 async function submit(entry: Attempt) {
   const { attempt_id, client_request_id, input } = entry;
   try {
-    let reply = await remote((client) =>
-      entry.job_id
-        ? call(client, 'task_status', { job_id: entry.job_id })
-        : call(client, 'start_task', { ...input, client_request_id }),
-    );
-    if (
-      !entry.job_id &&
-      (reply.job_id || ['busy', 'refused', 'conflict'].includes(String(reply.status)))
-    ) {
-      store.record({
-        ...entry,
-        job_id: z.uuid().optional().parse(reply.job_id),
-        status: String(reply.status),
-        reason: z.string().optional().parse(reply.reason),
-      });
-      if (!reply.job_id) {
-        const receipt = store.attempts(attempt_id)[0];
-        if (receipt?.job_id)
-          reply = await remote((client) => call(client, 'task_status', { job_id: receipt.job_id }));
+    const request = { ...input, client_request_id };
+    const reply = await remote(async (client) => {
+      if (entry.job_id) return call(client, 'task_status', { job_id: entry.job_id });
+      const initial =
+        entry.status === 'pending'
+          ? await call(client, 'start_task', request)
+          : { status: entry.status, reason: entry.reason };
+      let result: Reply = initial;
+      if (!result.job_id && ['busy', 'refused', 'conflict'].includes(String(result.status))) {
+        store.record({
+          ...entry,
+          status: String(result.status),
+          reason: z.string().optional().parse(result.reason),
+        });
+        // A concurrent retry may have committed while its successful reply was lost.
+        const found = await call(client, 'task_status', { request });
+        if (found.status !== 'not_found') result = found;
       }
-    }
+      if (result.job_id)
+        store.record({
+          ...entry,
+          job_id: z.uuid().parse(result.job_id),
+          status: String(result.status),
+          reason: z.string().optional().parse(result.reason),
+        });
+      return result;
+    });
     return { ...reply, attempt_id };
   } catch {
     return { status: 'unavailable', attempt_id, reason: 'recover_task' };
@@ -91,8 +97,6 @@ async function recover({ attempt_id, expected }: z.infer<typeof recovery>) {
     };
   const entry = entries[0]!;
   if (expected && !isDeepStrictEqual(entry.input, expected)) return { status: 'conflict' };
-  if (!entry.job_id && entry.status !== 'pending')
-    return { status: entry.status, attempt_id: entry.attempt_id, reason: entry.reason };
   return submit(entry);
 }
 

@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { taskViews } from '../threads/result.ts';
 import type { Dispatch } from '../dispatch.ts';
-import { submission, taskJob, resultRequest } from './protocol.ts';
+import { submission, taskJob, statusRequest, resultRequest } from './protocol.ts';
 
 function respond(call: () => object) {
   let result: object;
@@ -32,11 +32,16 @@ export function taskTools(dispatch: Dispatch, scope: string) {
   server.registerTool(
     'task_status',
     {
-      description: 'Read status and effective worker choices.',
-      inputSchema: taskJob,
+      description: 'Read status by job_id or look up the exact original request without submitting it.',
+      inputSchema: statusRequest,
       annotations: { readOnlyHint: true },
     },
-    ({ job_id }) => respond(() => views.status(job_id)),
+    ({ job_id, request }) =>
+      respond(() => {
+        if (!request) return views.status(job_id!);
+        const { client_request_id, ...input } = request;
+        return views.lookup(client_request_id, input);
+      }),
   );
   server.registerTool(
     'task_result',
