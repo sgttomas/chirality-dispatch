@@ -145,8 +145,11 @@ synthetic materials. There is no OS sandbox. This profile uses an 8,192
 token context and 2,048 output token limit. Generation can end early.
 The service retains the actual returned text, stop reason and ordered
 events. A complete answer is a worker claim. Check it independently.
-Unconfirmed execution or cleanup holds the slot for local reconciliation
-and never replays the job automatically.
+After worker exit, `cleaning` means the service is still checking drainage.
+A withdrawal shows `draining`. Unconfirmed execution or cleanup holds
+the slot for local reconciliation and never replays the job automatically.
+An answer saved before interrupted cleanup can still be read with
+`unknown` status and `complete: false`.
 
 The [six proof tools](../README.md#try-it-in-t3-code) remain at `/mcp`
 with the original [bridge](../scripts/t3.ts). Without a `task` setting a

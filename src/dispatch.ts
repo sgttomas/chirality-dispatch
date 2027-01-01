@@ -30,6 +30,7 @@ export class Dispatch {
   private deadlineMs: number;
   private active = new Map<string, Active>();
   private stopping = false;
+  private unsent = new Map<string, string>();
   private simulatedLatency: number;
   constructor(
     ledger: Ledger,
@@ -46,7 +47,8 @@ export class Dispatch {
   }
   recover(authorized: Set<string>, taskScopes: Set<string>) {
     const unsent = this.ledger.recover(authorized, taskScopes);
-    for (const { scope, id } of unsent) this.launch(scope, id);
+    for (const { scope, id } of unsent) this.unsent.set(id, scope);
+    this.resume(Date.now());
   }
   submitTask(scope: string, key: string, input: TaskInput): TaskReceipt {
     const policy = this.tasks?.policy(scope);
@@ -57,8 +59,24 @@ export class Dispatch {
   }
   cancelTask(scope: string, id: string, reason?: string) {
     const view = this.ledger.cancelTask(scope, id, reason);
-    if (view.status === 'draining') this.active.get(id)?.control.abort();
+    if (view.status === 'draining') {
+      if (this.unsent.delete(id)) {
+        this.ledger.finish(id, { clean: true }, false);
+        return this.ledger.readTask(scope, id);
+      }
+      this.active.get(id)?.control.abort();
+    }
     return view;
+  }
+  private resume(now: number) {
+    for (const [id, scope] of this.unsent) {
+      if (now >= this.ledger.admittedAt(id) + this.deadlineMs) {
+        this.cancelTask(scope, id, 'deadline');
+      } else if (this.ledger.canResume(this.unsent.size)) {
+        this.unsent.delete(id);
+        this.launch(scope, id);
+      }
+    }
   }
   private interrupt(a: Active, reason: 'deadline' | 'shutdown') {
     if (a.task) this.cancelTask(a.scope, a.id, reason);
@@ -69,6 +87,7 @@ export class Dispatch {
   tick(now = Date.now()) {
     this.ledger.expire(now);
     for (const a of this.active.values()) this.expireActive(a, now);
+    if (!this.stopping) this.resume(now);
     while (!this.stopping) {
       const job = this.ledger.claim();
       if (!job) return;
@@ -117,11 +136,14 @@ export class Dispatch {
       scope,
       control,
       task: !!task,
-      expires: Date.now() + this.deadlineMs,
+      expires: this.ledger.admittedAt(id) + this.deadlineMs,
       done: Promise.resolve(),
     };
     this.active.set(id, a);
-    const deadline = setTimeout(() => this.interrupt(a, 'deadline'), this.deadlineMs);
+    const deadline = setTimeout(
+      () => this.interrupt(a, 'deadline'),
+      Math.max(0, a.expires - Date.now()),
+    );
     a.done = Promise.resolve()
       .then(async () => {
         if (!this.ledger.start(id)) {
@@ -139,6 +161,8 @@ export class Dispatch {
               const entry = detail as TaskEvent;
               if (entry.job !== id || !this.ledger.appendTask(scope, entry))
                 throw Error('Out of order event');
+            } else if (kind === 'worker_exit') {
+              this.ledger.taskExited(scope, id, detail as Pick<Outcome, 'answer' | 'stop'>);
             } else this.ledger.event(id, kind, detail);
             return;
           }
@@ -218,6 +242,7 @@ export class Dispatch {
   }
   async stop() {
     this.stopping = true;
+    for (const [id, scope] of this.unsent) this.cancelTask(scope, id, 'shutdown');
     const running = [...this.active.values()];
     for (const a of running) this.interrupt(a, 'shutdown');
     await Promise.all(running.map((a) => a.done));

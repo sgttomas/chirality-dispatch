@@ -35,7 +35,12 @@ export type Observation =
   | {
       origin: 'worker';
       kind: 'message';
-      data: { role: 'assistant' | 'user'; text: string; stop?: string };
+      data: { role: 'assistant'; text: string; stop: string };
+    }
+  | {
+      origin: 'caller';
+      kind: 'message';
+      data: { role: 'user'; text: string };
     }
   | { origin: 'pi'; kind: 'tool_call'; data: Tool & { args: unknown } }
   | { origin: 'tool'; kind: 'operation'; data: Tool & { effect: 'read' } }

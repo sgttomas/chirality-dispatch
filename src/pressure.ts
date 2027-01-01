@@ -7,9 +7,11 @@ export { systemPressure };
 type Memory = NonNullable<Awaited<ReturnType<typeof inspectMemory>>>;
 export function ceiling(workers: number, level: number, mem?: Memory, previous = 1) {
   if (level === 2 || level === 4 || (mem && mem.pressure_level !== 'ok')) return 0;
-  if (!mem || !mem.soft_bytes || level !== 1) return Math.min(previous, 1);
+  if (!mem || !mem.soft_bytes) return Math.min(previous, 1);
+  if (mem.current_bytes >= mem.soft_bytes) return 0;
+  if (level !== 1) return Math.min(previous, 1);
   const fraction = mem.current_bytes / mem.soft_bytes;
-  return fraction >= 1 ? 0 : fraction >= 0.9 ? 1 : workers;
+  return fraction >= 0.9 ? 1 : workers;
 }
 
 export function watchCapacity(

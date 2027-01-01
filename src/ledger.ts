@@ -30,6 +30,7 @@ type Status =
   | 'accepted'
   | 'running'
   | 'draining'
+  | 'cleaning'
   | 'completed'
   | 'verification_failed'
   | 'failed'
@@ -153,6 +154,17 @@ export class Ledger {
   }
   private find(id: string) {
     return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as Row | undefined;
+  }
+  admittedAt(id: string) {
+    const ticket = this.db.prepare('SELECT admitted FROM tickets WHERE job=?').get(id);
+    if (ticket?.admitted == null) throw Error('No admission');
+    return Number(ticket.admitted);
+  }
+  canResume(unsent: number) {
+    const { workers, held } = this.db
+      .prepare('SELECT workers,(SELECT COUNT(*) FROM jobs WHERE held=1) AS held FROM limits')
+      .get()!;
+    return Number(held) - unsent < Math.min(this.ceiling(), Number(workers));
   }
   proofModelMatches(id: string) {
     const row = this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id);
@@ -399,7 +411,12 @@ export class Ledger {
   private withdraw(row: Row, reason: string) {
     const { id } = row;
     if (row.status === 'queued') this.dropQueued(id, reason);
-    if (row.status === 'accepted' || row.status === 'running' || row.status === 'waiting') {
+    if (
+      row.status === 'accepted' ||
+      row.status === 'running' ||
+      row.status === 'waiting' ||
+      row.status === 'cleaning'
+    ) {
       this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
       this.event(id, 'draining', reason);
     }
@@ -424,6 +441,28 @@ export class Ledger {
       return this.view(this.find(id)!);
     });
   }
+  taskExited(scope: string, id: string, result: Pick<Outcome, 'answer' | 'stop'>) {
+    this.transaction(() => {
+      const row = this.find(id);
+      if (
+        row?.scope !== scope ||
+        !row.held ||
+        !this.tasks.has(id) ||
+        !['running', 'draining'].includes(row.status)
+      )
+        throw Error('Unexpected worker exit');
+      if (result.answer !== undefined)
+        this.tasks.saveResult(id, {
+          answer: result.answer,
+          stop: result.stop ?? 'unknown',
+          complete: false,
+          origin: 'worker',
+        });
+      if (row.status === 'running')
+        this.db.prepare("UPDATE jobs SET status='cleaning' WHERE id=?").run(id);
+      this.event(id, 'worker_exit', { stop: result.stop });
+    });
+  }
   finish(id: string, result: Outcome, handoff = true): string | undefined {
     return this.transaction(() => {
       const row = this.find(id);
@@ -433,6 +472,7 @@ export class Ledger {
         t.effect = 'unknown';
         this.save(id, t);
       }
+      const isTask = this.tasks.has(id);
       let state: Status,
         reason: string | null = null,
         findings = null;
@@ -442,7 +482,7 @@ export class Ledger {
       } else if (row.status === 'draining') {
         state = row.reason === 'cancel_requested' ? 'cancelled' : 'failed';
         reason = row.reason;
-      } else if (this.tasks.has(id)) {
+      } else if (isTask) {
         const complete =
           !result.failure && !result.refusal && result.stop === 'stop' && result.answer !== undefined;
         state = complete ? 'completed' : 'failed';
@@ -469,7 +509,6 @@ export class Ledger {
         state = findings ? 'completed' : 'verification_failed';
         if (!findings) reason = 'invalid_answer';
       }
-      const isTask = this.tasks.has(id);
       if (isTask && result.answer !== undefined) {
         this.tasks.saveResult(id, {
           answer: result.answer,
@@ -507,12 +546,18 @@ export class Ledger {
       const unsent: { scope: string; id: string }[] = [];
       for (const row of this.db
         .prepare(
-          "SELECT id,scope,status FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining')",
+          "SELECT id,scope,status FROM jobs WHERE held=1 AND status IN ('accepted','running','waiting','draining','cleaning')",
         )
         .all()) {
         const id = String(row.id);
         if (row.status === 'accepted' && this.tasks.has(id)) {
-          unsent.push({ id, scope: String(row.scope) });
+          if (taskScopes && !taskScopes.has(String(row.scope))) {
+            this.db
+              .prepare("UPDATE jobs SET status='failed',held=0,reason='access_removed' WHERE id=?")
+              .run(id);
+            this.admission.end(id);
+            this.event(id, 'failed', 'access_removed');
+          } else unsent.push({ id, scope: String(row.scope) });
           continue;
         }
         this.db

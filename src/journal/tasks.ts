@@ -103,7 +103,7 @@ export class Tasks {
     const row = this.db
       .prepare(
         `SELECT t.result FROM task_jobs t JOIN jobs j ON t.job=j.id
-      WHERE j.scope=? AND t.job=? AND t.version=1`,
+      WHERE j.scope=? AND t.job=? AND t.version=1 AND j.status IN ('completed','failed','cancelled','unknown')`,
       )
       .get(scope, id);
     if (row?.result) return JSON.parse(String(row.result));

@@ -22,16 +22,18 @@ export function observe(e: JsonAgentSessionEvent): Observation | undefined {
       return { origin: 'tool', kind: 'operation', data: operation.parse(e.entry.data) };
   }
   if (e.type === 'message_end' && (e.message.role === 'assistant' || e.message.role === 'user')) {
-    const { content, role } = e.message;
+    const { content } = e.message;
     const text =
       typeof content === 'string'
         ? content
         : content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
-    return {
-      origin: 'worker',
-      kind: 'message',
-      data: { role, text, ...(e.message.role === 'assistant' ? { stop: e.message.stopReason } : {}) },
-    };
+    return e.message.role === 'user'
+      ? { origin: 'caller', kind: 'message', data: { role: 'user', text } }
+      : {
+          origin: 'worker',
+          kind: 'message',
+          data: { role: 'assistant', text, stop: e.message.stopReason },
+        };
   }
   if (e.type === 'tool_execution_start')
     return {

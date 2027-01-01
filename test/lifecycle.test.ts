@@ -237,3 +237,23 @@ test('only provably unsent work can start after restart; ambiguous attempts reta
   );
   assert.equal(dispatch.submitTask('three', 'busy', { brief: 'Now', ...first }).status, 'busy');
 });
+
+test('restart cannot launch an unsent reservation past a stop, a lost scope or its original deadline', async (t) => {
+  const { ledger, dispatch, starts } = fixture(t, ':memory:', 4);
+  const reserve = (scope: string) => ledger.submitTask(scope, 'ready', queued, project).view.job_id!;
+  const timer = reserve('one'),
+    cancelled = reserve('two'),
+    revoked = reserve('three');
+  ledger.throttle(0);
+  dispatch.recover(scopes, new Set(['one', 'two']));
+  await flush();
+  assert.equal(starts.length, 0);
+  assert.equal(ledger.readTask('three', revoked).reason, 'access_removed');
+  assert.equal(dispatch.cancelTask('two', cancelled).status, 'cancelled');
+  ledger.throttle(1);
+  dispatch.tick(ledger.admittedAt(timer) + 300000);
+  await flush();
+  assert.equal(ledger.readTask('one', timer).reason, 'deadline');
+  assert.equal(starts.length, 0);
+  assert.equal(ceiling(4, 0, { ...memory, current_bytes: 100 }, 1), 0);
+});

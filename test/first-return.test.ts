@@ -75,7 +75,8 @@ test(
     writeFileSync(join(workspace, 'A.txt'), a);
     writeFileSync(join(workspace, 'B.txt'), b);
     const requests: string[] = [];
-    let peer = true;
+    let peer = true,
+      uncertainReads = 0;
     const release = Promise.withResolvers<void>();
     const inference = createServer(async (req, res) => {
       assert.equal(req.headers.authorization, 'Bearer ' + key);
@@ -90,6 +91,10 @@ test(
           prefilling: [],
           generating: [other],
         };
+        if (requests.length === 7) {
+          if (uncertainReads++ % 2 === 0) active.id = 'unrelated';
+          else active.active_requests = 2;
+        }
         res.end(
           JSON.stringify({
             active_models: {
@@ -140,7 +145,7 @@ test(
           },
           'tool_calls',
         );
-      else if (i === 3) stream(res, { role: 'assistant', content: answer }, 'stop');
+      else if (i === 3 || i === 7) stream(res, { role: 'assistant', content: answer }, 'stop');
       else if (i === 4)
         res
           .writeHead(400, { 'content-type': 'application/json' })
@@ -267,7 +272,7 @@ test(
     await client!.close();
     await until(() => requests.length === 1);
     release.resolve();
-    await until(() => get(job.job_id).status !== 'running');
+    await until(() => get(job.job_id).status === 'completed');
     assert.equal(get(job.job_id).status, 'completed');
     assert.equal(requests.length, 3);
     for (const source of [a, b]) assert.ok(requests[2]!.includes(source));
@@ -275,6 +280,10 @@ test(
       .prepare('SELECT entry FROM task_events WHERE job=? ORDER BY sequence')
       .all(String(job.job_id))
       .map((r) => JSON.parse(String(r.entry)));
+    assert.deepEqual(
+      events.filter((e) => e.kind === 'message').map((e) => e.origin),
+      ['caller', 'worker', 'worker', 'worker'],
+    );
     assert.equal(events.filter((e) => e.kind === 'attempt').length, 6);
     for (const kind of ['tool_call', 'operation', 'tool_result'])
       assert.equal(events.filter((e) => e.kind === kind).length, 2);
@@ -313,15 +322,23 @@ test(
     assert.equal(get(shutting.job_id).status, 'failed');
     assert.equal(get(shutting.job_id).held, 0);
     await boot(pair);
+    peer = true;
     const interrupted = await call('start_task', explicit);
     await until(() => requests.length === 7);
     const queued = await call('start_task', { ...explicit, queue: true });
     assert.equal(queued.status, 'queued');
-    peer = true;
+    await until(() => get(interrupted.job_id).status === 'cleaning' && uncertainReads >= 3);
+    const cleaning = await call('task_result', { job_id: interrupted.job_id });
+    assert.equal(cleaning.status, 'cleaning');
+    assert.equal(cleaning.answer, undefined);
     await stop('SIGKILL');
     await boot(pair);
     assert.equal((await call('task_status', { job_id: interrupted.job_id })).status, 'unknown');
     assert.equal(get(interrupted.job_id).held, 1);
+    const uncertain = await call('task_result', { job_id: interrupted.job_id });
+    assert.equal(uncertain.status, 'unknown');
+    assert.equal(uncertain.complete, false);
+    assert.equal(uncertain.answer, answer);
     assert.equal((await call('cancel_task', { job_id: queued.job_id })).status, 'cancelled');
     assert.equal((await call('start_task', explicit)).status, 'busy');
     assert.equal(requests.length, 7);
