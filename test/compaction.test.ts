@@ -15,6 +15,7 @@ import { execute } from '../src/pi/execute.ts';
 import { digest } from '../src/pi/session.ts';
 import { prepare, verify } from '../src/pi/startup.ts';
 import { sessionInspector } from '../src/threads/read.ts';
+import { taskUsage } from '../src/threads/usage.ts';
 import { taskExecutor } from '../src/worker.ts';
 
 const pair = { model: 'synthetic', effort: 'low' } as const;
@@ -73,6 +74,7 @@ function reply(messages: Message[]) {
 
 async function provider(port = 0) {
   const requests: Prompt[] = [];
+  const requestIds: string[] = [];
   const queued = Promise.withResolvers<void>();
   let cache: Message[] = [];
   const server = createServer(async (req, res) => {
@@ -95,7 +97,9 @@ async function provider(port = 0) {
       delta.content === original
         ? { prompt_tokens: 6120, completion_tokens: 15, total_tokens: 6135 }
         : undefined;
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': randomUUID() });
+    const id = randomUUID();
+    requestIds.push(id);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': id });
     for (const choice of [
       { index: 0, delta: { role: 'assistant', ...delta }, finish_reason: null },
       { index: 0, delta: {}, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' },
@@ -120,6 +124,7 @@ async function provider(port = 0) {
   assert.ok(address && typeof address === 'object');
   return {
     requests,
+    requestIds,
     port: address.port,
     release: queued.resolve,
     evict() {
@@ -239,6 +244,31 @@ test(
       assert.equal(dispatch.directTask(scope, value).status, 'submitted');
     await wait(job, 'completed');
     const before = ledger.taskHistory(scope, job);
+    function usage(id: string, turn: number, requestIds: string[]) {
+      const detail = taskUsage(ledger, scope, id);
+      assert.equal(detail.status, 'ok');
+      assert.equal(detail.thread_id, first.thread_id);
+      assert.equal(detail.job_id, id);
+      assert.equal(detail.turn, turn);
+      assert.equal(detail.partial, true);
+      assert.deepEqual(detail.gaps, []);
+      assert.equal(detail.attempts.length, requestIds.length);
+      for (const [i, request_id] of requestIds.entries()) {
+        // Only the reply that triggered compaction reported counts.
+        const measured = turn === 1 && i === 2;
+        assert.partialDeepStrictEqual(detail.attempts[i], {
+          request_id,
+          total_input: measured ? 6120 : null,
+          cached_input: null,
+          fresh_input: null,
+          output: measured ? 15 : null,
+          gap: 'incomplete',
+        });
+      }
+      return detail;
+    }
+    const originalUsage = usage(job, 1, initial.requestIds);
+    assert.deepEqual(originalUsage.compaction, []);
     assert.equal(ledger.taskResult(scope, job)?.answer, original);
     const dir = join(root, 'sessions', first.thread_id!);
     const file = join(dir, readdirSync(dir).find((name) => name.endsWith('.jsonl'))!);
@@ -319,8 +349,9 @@ test(
     initial.evict();
     const second = await resume(job, 1);
     const events = ledger.taskHistory(scope, second);
+    const changes = events.filter((e) => e.kind === 'compaction');
     assert.deepEqual(
-      events.filter((e) => e.kind === 'compaction').map((e) => e.data),
+      changes.map((e) => e.data),
       [
         { phase: 'start', reason: 'manual' },
         { phase: 'end', reason: 'manual', aborted: false },
@@ -344,6 +375,12 @@ test(
     );
     assert.equal(events[0]!.kind, 'direction');
     assert.equal(initial.requests.length, 5);
+    const compactedUsage = usage(second, 2, initial.requestIds.slice(3));
+    assert.deepEqual(
+      compactedUsage.compaction,
+      changes.map((e) => ({ sequence: e.sequence, ...(e.data as object) })),
+    );
+    assert.deepEqual(taskUsage(ledger, scope, job), originalUsage);
     const compacted = initial.requests[3]!;
     const steered = initial.requests[4]!;
     assert.deepEqual(steered.messages.slice(0, -2), compacted.messages);
@@ -383,6 +420,9 @@ test(
     await initial.close();
     endpoint = await provider(initial.port);
     const third = await resume(second, 2);
+    assert.deepEqual(usage(third, 3, endpoint.requestIds).compaction, []);
+    assert.deepEqual(taskUsage(ledger, scope, second), compactedUsage);
+    assert.deepEqual(taskUsage(ledger, scope, job), originalUsage);
     assert.equal(endpoint.requests.length, 1);
     assert.deepEqual(endpoint.requests[0]!.messages.slice(0, -2), steered.messages);
     assert.ok(readFileSync(file).subarray(0, saved.length).equals(saved));

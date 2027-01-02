@@ -6,6 +6,8 @@ export const taskPath = '/task/v1/mcp';
 export const examineDescription =
   'Examine one TASK job. Read its worker claims, recorded file comparisons, quotation checks, thread references and gaps. Missing thread history makes the examination partial even when the saved answer is complete. Use task_result for the full answer and read_thread for each call and result sequence. A matched quotation alone cannot validate a finding.';
 export const taskJob = z.strictObject({ job_id: z.uuid() });
+export const usageDescription =
+  'Read one TASK turn by job_id. Inspect compaction, ordered inference requests, token counts, first_token_ms and separate queue_ms. Null means unavailable. Check history, gaps, pending requests and partial before comparing turns. Use find_tasks to locate another turn.';
 export const waitRequest = taskJob.extend({
   until: z.enum(['input_or_completion', 'completion', 'change']).optional(),
   timeout_ms: z.int().min(0).max(25000).optional(),

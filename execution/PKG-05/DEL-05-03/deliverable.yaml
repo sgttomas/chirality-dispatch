@@ -1,5 +1,28 @@
 id: DEL-05-03
 name: Usage in T3
+code_paths:
+  - src/threads/usage.ts
+  - src/ledger.ts
+  - src/pi/protocol.ts
+  - src/service/catalogue.ts
+  - src/service/protocol.ts
+  - scripts/connection/task.ts
+  - docs/first-return.md
+checks:
+  - test/task-usage.test.ts
+  - test/usage-transport.test.ts
+  - test/task-service.test.ts
+  - test/bridge.test.ts
+  - test/compaction.test.ts
+  - test/request-journal.test.ts
+  - test/request-retries.test.ts
+  - test/usage.test.ts
+  - test/supervision.test.ts
+  - test/wait-transport.test.ts
+  - test/wait-progress.test.ts
+  - test/thread-reading.test.ts
+  - test/mcp.test.ts
+  - test/legacy.test.ts
 needs:
   - from: DEL-04-03
     condition: "The read model separates progress, absent resource data and usage detail while keeping routine status small."

@@ -120,12 +120,13 @@ assess the handoff without manual identifiers.
 | `read_thread` | Use a returned `thread_id` to read ordered events, optionally selecting a `kind` or a single `sequence`. |
 | `wait_task` | Wait for a question or completion on a returned `job_id`. Keep each observer's `position` to catch up after a disconnect. |
 | `task_status` | Supply the returned `job_id` for compact status, effective settings and any reason. |
+| `task_usage` | Inspect one job's ordered inference requests, compaction events and queue delay. |
 | `task_result` | Supply `job_id` for the full worker answer, `complete` and `stop`. For a constrained caller request `offset: 0`, then each returned `next` until null. Positions are UTF-16 units within that immutable answer. |
 | `examine_task` | Supply `job_id` to trace the worker’s claims to recorded material reads, quotation checks and gaps. |
 | `direct_task` | Answer, steer or stop the active turn. Check `task_status` for the current `turn`, open question and instruction dispositions. |
 | `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. Use `wait_task` for cleanup and check any outstanding effects. |
 
-The service offers ten TASK operations. The bridge adds `recover_task`
+The bridge adds `recover_task` to the service's TASK operations
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -188,8 +189,8 @@ sighting on the assigned model can establish the cancellation witness.
 
 The [six proof tools](../README.md#try-it-in-t3-code) remain at `/mcp`
 with the original [bridge](../scripts/t3.ts). Without a `task` setting a
-client has only the proof route. Project writes, usage reporting
-and representative operating limits remain outside this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
+client has only the proof route. Project writes and representative
+operating limits remain outside this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
 for native comparison, retention, compatibility and turnover.
 
 ## Wait for a question or completion
@@ -247,6 +248,57 @@ The terminal state always takes precedence.
 
 Exercise independent project observers, worker activity and late effects
 on loopback with `node --test --test-concurrency=1 test/wait-*.test.ts`.
+
+## Inspect usage for one turn
+
+Ask the caller to show the requests for the original assignment or its
+correction. Each has a separate `job_id` in the same thread. The caller
+can find it in the receipt or use `find_tasks` after reconnecting. Call
+`task_usage` on the project connection with `{"job_id":"<returned UUID>"}`.
+This reads the journal without starting a worker or changing the answer.
+
+Check `thread_id`, `turn`, `job_id`, `launch` and `model` before comparing
+two returns. `status: "ok"` means the read succeeded. See `job_status` for
+the work itself. A job outside the connected client and project gives
+`not_found`, as does a proof job.
+
+- Read `attempts` in order. An `invocation` can include multiple HTTP
+  sends. Each measured send has a launch-local `attempt` number, with
+  `request_id` and `http_status` when available. Use `sequence` and
+  `result_sequence` with `read_thread` for the original entries. Compare
+  these positions with the `compaction` start and end events, including
+  any aborted end. A compaction alone cannot establish cache reuse.
+- `total_input`, `cached_input`, `fresh_input` and `output` are token
+  counts. Fresh input equals total input less cached input. Fresh cache
+  writes already count once. A measured zero is meaningful. A null
+  reading is unavailable. For example, 200 input tokens with no cache
+  reading leave fresh input unknown.
+- `queue_ms` measures submission to admission on the service clock.
+  Missing or inverted endpoints give null. `first_token_ms` measures
+  request creation to first generated content on the worker clock.
+  `started_ms` is relative to that worker's monotonic clock. Never
+  subtract timestamps across clocks or include queue time in token latency.
+- A row marked `pending` can still receive a result. Read the same job
+  again later. If a subsequent assistant reply, tool step or question
+  shows that generation ended, a lost result gives `missing_result`.
+  Older records may identify only a provider invocation, with a null
+  attempt and a `missing_request` gap. A contradictory receipt gives
+  `inconsistent`. A repeated request ID in one launch leaves the later
+  successful response `unmatched`. An interrupted request can retain
+  its observed timing.
+- Check `partial`, `history` and the turn's `gaps` even when every
+  displayed request has complete counts. During `cleaning`, the
+  `cleanup_pending` gap means the inventory is provisional. An
+  `outcome_unknown` gap means the turn's outcome remains uncertain,
+  even if the operator has since released its capacity. Use `wait_task`
+  to check for a current hold. Both gaps preserve the supported rows
+  and neither implies another request. Report gaps alongside measured
+  values and avoid inferring a total from incomplete history. Usage
+  cannot settle an uncertain job or authorize release.
+
+The [transport comparison](../test/usage-transport.test.ts) checks
+synthetic frames through project HTTPS and the stdio bridge. Live provider
+accounting and native caller behaviour require separate evidence.
 
 ## Find and read a TASK
 
@@ -636,7 +688,15 @@ After losing a reply or reconnecting, use the same launcher with
 recovery. Wait with `{"name":"wait_task","arguments":{"job_id":"<returned UUID>"}}`.
 The caller can use the returned job reference directly in
 `{"name":"task_result","arguments":{"job_id":"<returned UUID>"}}`.
+For usage detail send
+`{"name":"task_usage","arguments":{"job_id":"<returned UUID>"}}`.
 A command timeout or `unavailable` leaves receipt uncertain. When the
 caller host limits displayed output, follow the explicit page positions.
 Keep command output in the trusted project. A trial using this client
 exercises Pi's command tool and MCP independently of native discovery.
+
+The example uses loopback. For HTTPS, the bridge process must trust
+the service certificate. The pinned SDK's default stdio environment
+does not pass `NODE_EXTRA_CA_CERTS` from the single-call launcher to
+the bridge. The HTTPS fixture supplies its disposable CA directly to
+the bridge process.

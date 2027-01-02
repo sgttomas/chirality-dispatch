@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { examine } from '../threads/examine.ts';
+import { taskUsage } from '../threads/usage.ts';
 import { progressView, taskViews } from '../threads/result.ts';
 import { threadViews, type SessionSource } from '../threads/read.ts';
 import type { Dispatch } from '../dispatch.ts';
@@ -16,6 +17,7 @@ import {
   directRequest,
   directDescription,
   examineDescription,
+  usageDescription,
 } from './protocol.ts';
 
 async function respond(call: () => object) {
@@ -111,6 +113,11 @@ export function taskTools(
         const { client_request_id, ...input } = request;
         return views.lookup(client_request_id, input);
       }),
+  );
+  server.registerTool(
+    'task_usage',
+    { description: usageDescription, inputSchema: taskJob, annotations: { readOnlyHint: true } },
+    ({ job_id }) => respond(() => taskUsage(dispatch.ledger, scope, job_id)),
   );
   server.registerTool(
     'wait_task',

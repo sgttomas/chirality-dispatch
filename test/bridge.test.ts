@@ -338,6 +338,7 @@ test(
       'start_task',
       'task_result',
       'task_status',
+      'task_usage',
       'wait_task',
     ]);
     const before = messages;
@@ -378,7 +379,7 @@ test(
       const job = { job_id: entered.job_id };
       assert.equal((await call('task_status', job)).status, 'completed');
       assert.equal((await call('task_result', job)).answer, 'The same release must be intended.');
-      for (const operation of ['task_status', 'wait_task', 'task_result', 'cancel_task'])
+      for (const operation of ['task_status', 'task_usage', 'wait_task', 'task_result', 'cancel_task'])
         assert.deepEqual(await foreign.call(operation, job), { status: 'not_found' });
     }
     assert.equal(starts.length, 4);

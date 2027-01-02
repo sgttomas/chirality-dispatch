@@ -209,6 +209,58 @@ export class Ledger {
   taskHistory(scope: string, id: string) {
     return this.tasks.history(scope, id);
   }
+  // Read the ticket and selected events from one snapshot. Large tool results,
+  // messages and other turns need not enter the usage view.
+  taskUsageSource(scope: string, id: string) {
+    this.db.exec('BEGIN');
+    try {
+      const job = this.db
+        .prepare(
+          `
+        SELECT j.status,t.thread,t.turn,t.launch,m.model,q.submitted,q.admitted,
+          (SELECT max(e.sequence) FROM task_events e WHERE e.job=t.job
+           AND json_extract(e.entry,'$.sequence')=e.sequence
+           AND json_extract(e.entry,'$.job')=t.job AND json_extract(e.entry,'$.thread')=t.thread
+           AND json_extract(e.entry,'$.turn')=t.turn AND json_extract(e.entry,'$.launch')=t.launch
+           AND ((json_extract(e.entry,'$.origin')='worker' AND json_extract(e.entry,'$.kind')='message'
+                 AND json_extract(e.entry,'$.data.role')='assistant')
+             OR (json_extract(e.entry,'$.origin'),json_extract(e.entry,'$.kind')) IN
+                (('worker','answer'),('pi','tool_call'),('pi','question'),('tool','tool_result'))))
+          AS closed_through,
+          CASE WHEN j.status='draining' THEN EXISTS(
+            SELECT 1 FROM events WHERE job=t.job AND kind='worker_exit') END AS exited
+        FROM jobs j JOIN task_jobs t ON t.job=j.id JOIN job_models m ON m.job=j.id
+        LEFT JOIN tickets q ON q.job=j.id
+        WHERE j.scope=? AND j.id=? AND t.version=1`,
+        )
+        .get(scope, id);
+      if (!job) return;
+      const thread = String(job.thread);
+      const events = this.db
+        .prepare(
+          `
+        SELECT sequence,entry FROM task_events WHERE job=?
+        AND json_extract(entry,'$.kind') IN ('measurement','attempt','compaction')
+        ORDER BY sequence`,
+        )
+        .all(id);
+      return {
+        thread,
+        turn: Number(job.turn),
+        launch: String(job.launch),
+        model: String(job.model),
+        status: String(job.status),
+        submitted: job.submitted,
+        admitted: job.admitted,
+        history: this.threadHistory(scope, thread) ?? 'missing',
+        closedThrough: Number(job.closed_through ?? 0),
+        exitedWhileDraining: job.exited === 1,
+        events,
+      };
+    } finally {
+      this.db.exec('ROLLBACK');
+    }
+  }
   taskResult(scope: string, id: string) {
     return this.tasks.result(scope, id);
   }

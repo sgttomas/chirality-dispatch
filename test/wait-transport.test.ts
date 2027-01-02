@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as https } from 'node:https';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -111,6 +112,9 @@ async function fixture(t: TestContext) {
             created: 1,
             model: pair.model,
             choices: [choice],
+            usage: choice.finish_reason
+              ? { prompt_tokens: 200, cached_tokens: 150, completion_tokens: 17 }
+              : undefined,
           }) +
           '\n\n',
       );
@@ -229,6 +233,7 @@ async function fixture(t: TestContext) {
     };
   }
   return {
+    file: join(root, 'journal'),
     ledger,
     scope,
     open,
@@ -368,6 +373,25 @@ test(
       cleanup_pending: true,
       changes: ['running', 'cleaning'],
     });
+    const settling = await d.call('task_usage', job);
+    assert.deepEqual(await c.call('task_usage', job), settling);
+    assert.partialDeepStrictEqual(settling, {
+      job_status: 'cleaning',
+      partial: true,
+      history: 'present',
+      gaps: [{ sequence: null, gap: 'cleanup_pending' }],
+    });
+    assert.ok(Array.isArray(settling.attempts) && settling.attempts.length === 3);
+    for (const attempt of settling.attempts) {
+      assert.partialDeepStrictEqual(attempt, {
+        total_input: 200,
+        cached_input: 150,
+        fresh_input: 50,
+        output: 17,
+        gap: null,
+      });
+      assert.ok(!('pending' in attempt));
+    }
     await d.close();
     f.release.resolve();
     const done = await completion;
@@ -393,6 +417,12 @@ test(
       changes: ['completed'],
     });
     assert.deepEqual(after.details, { task_result: job, examine_task: job, read_thread: { thread_id } });
+    assert.deepEqual(await reader.call('task_usage', job), {
+      ...settling,
+      job_status: 'completed',
+      partial: false,
+      gaps: [],
+    });
     const result = await reader.call('task_result', job);
     assert.equal(result.complete, true);
     assert.equal(result.answer, answer);
@@ -469,5 +499,103 @@ test(
     });
     assert.deepEqual(launches, [job_id, next.job_id]);
     assert.equal(prompts.length, 4);
+  },
+);
+
+test(
+  'project readers distinguish a missing result at a question from a pending send',
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    const https = await f.open('https'),
+      bridge = await f.open('stdio');
+    const { job_id } = await https.call('start_task', {
+      client_request_id: randomUUID(),
+      brief: 'Compare.',
+      queue: true,
+    });
+    assert.ok(typeof job_id === 'string');
+    const job = { job_id };
+    const db = new DatabaseSync(f.file);
+    async function read() {
+      const direct = await https.call('task_usage', job);
+      assert.deepEqual(await bridge.call('task_usage', job), direct);
+      assert.doesNotMatch(JSON.stringify(direct), /Large appendix|Detail\./);
+      return z
+        .looseObject({
+          attempts: z.array(
+            z.looseObject({
+              sequence: z.number(),
+              result_sequence: z.number().nullable(),
+              request_id: z.string().nullable(),
+            }),
+          ),
+        })
+        .parse(direct);
+    }
+    try {
+      f.ledger.throttle(1);
+      f.dispatch.tick();
+      await f.reading.promise;
+      const live = await read();
+      assert.partialDeepStrictEqual(live.attempts[1], { pending: true, gap: null });
+      f.ask.resolve();
+      assert.equal((await https.call('wait_task', job)).status, 'waiting');
+      const intact = await read();
+      const [first, second] = intact.attempts;
+      assert.ok(first?.request_id && second?.result_sequence);
+      assert.partialDeepStrictEqual(second, {
+        gap: null,
+        total_input: 200,
+        cached_input: 150,
+        fresh_input: 50,
+        output: 17,
+      });
+      const version = () => db.prepare('PRAGMA data_version').get();
+      const before = version();
+      const response = f.ledger
+        .taskHistory(f.scope, job_id)
+        .filter((e) => e.kind === 'attempt' && (e.data as { phase: string }).phase === 'response')[1]!;
+      const change = db.prepare(
+        'UPDATE task_events SET entry=json_set(entry, ?, ?) WHERE job=? AND sequence=?',
+      );
+      change.run('$.data.attempt', 1, job_id, response.sequence);
+      const wrong = await read();
+      change.run('$.data.attempt', 2, job_id, response.sequence);
+      change.run('$.data.requestId', first.request_id.toUpperCase(), job_id, response.sequence);
+      change.run('$.data.requestId', first.request_id, job_id, second.result_sequence);
+      const duplicate = await read();
+      change.run('$.data.requestId', second.request_id, job_id, response.sequence);
+      change.run('$.data.requestId', second.request_id, job_id, second.result_sequence);
+      assert.deepEqual(await read(), intact);
+      db.prepare('DELETE FROM task_events WHERE job=? AND sequence=?').run(
+        job_id,
+        second.result_sequence,
+      );
+      const lost = await read();
+      assert.equal(lost.history, 'missing');
+      for (const [view, gap] of [
+        [lost, 'missing_result'],
+        [wrong, 'inconsistent'],
+        [duplicate, 'unmatched'],
+      ] as const) {
+        assert.equal(view.attempts.length, 2);
+        assert.deepEqual(view.attempts[0], first);
+        assert.ok(!view.attempts[1]?.pending);
+        assert.partialDeepStrictEqual(view.attempts[1], {
+          gap,
+          total_input: null,
+          cached_input: null,
+          fresh_input: null,
+          output: null,
+          first_token_ms: null,
+        });
+      }
+      assert.deepEqual(version(), before);
+      assert.equal(f.prompts.length, 2);
+      assert.deepEqual(f.launches, [job_id]);
+    } finally {
+      db.close();
+    }
   },
 );
