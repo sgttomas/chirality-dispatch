@@ -119,10 +119,10 @@ assess the handoff without manual identifiers.
 | `read_thread` | Use a returned `thread_id` to read ordered events, optionally selecting a `kind` or a single `sequence`. |
 | `task_status` | Supply the returned `job_id` for compact status, effective settings and any reason. |
 | `task_result` | Supply `job_id` for the full worker answer, `complete` and `stop`. For a constrained caller request `offset: 0`, then each returned `next` until null. Positions are UTF-16 units within that immutable answer. |
+| `direct_task` | Answer, steer or stop the active turn. Check `task_status` for the current `turn`, open question and instruction dispositions. |
 | `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. During cleanup check status until resolution or `unknown`. |
 
-The TASK route offers all six operations besides `recover_task`.
-The bridge implements recovery
+The service offers seven TASK operations. The bridge adds `recover_task`
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -148,8 +148,8 @@ compatible same-model claims can run together. Unavailable pressure can
 reduce concurrency and cannot lift a previous stop.
 
 Each launch uses a fresh private Pi working directory, explicit provider
-and effort, no ambient instructions, and either the relative-path read
-tool or no tools. The configured workspace must contain only intended
+and effort, no ambient instructions and only the tools explicitly enabled
+by the project. The configured workspace must contain only intended
 synthetic materials. There is no OS sandbox. This profile uses an 8,192
 token context and 2,048 output token limit. Generation can end early.
 The service retains the actual returned text, stop reason and ordered
@@ -233,9 +233,78 @@ A page can be shorter to accommodate large entries.
   injected fixture. None of these observations authorizes continuation.
   Reads launch no worker and add nothing to the prompt.
 
+## Direct an active TASK
+
+The example above enables only `read`. To let the worker request help in
+an authorized synthetic exercise, include `ask` in the project tool list
+before starting the service. For example, use `tools: ['read', 'ask']`.
+A brief cannot grant tools. The original proof route has its own controls.
+
+Use `find_tasks` and `task_status` from either caller on the same connection.
+When the worker calls `ask`, status becomes `waiting`. Show the person the
+question text and keep the identifiers in the caller. The question's
+`expires_at` is an absolute time in milliseconds since the Unix epoch.
+This exercise allows 90 seconds for the answer, capped at the job deadline.
+The first answer accepted before expiry closes the question. At expiry
+Dispatch requests withdrawal and continues to account for cleanup.
+
+Use `direct_task` with the returned `job_id` and `turn` as `expected_turn`.
+Generate a fresh `instruction_id` UUID for each new intent. The following
+are separate examples of arguments for the same active turn.
+
+```json
+{"job_id":"<job UUID>","expected_turn":1,"instruction_id":"<new UUID>","action":"steer","text":"Check both quotations against the source."}
+```
+
+```json
+{"job_id":"<job UUID>","expected_turn":1,"instruction_id":"<new UUID>","action":"answer","question_id":"<open question UUID>","text":"Use revision 1."}
+```
+
+```json
+{"job_id":"<job UUID>","expected_turn":1,"instruction_id":"<new UUID>","action":"stop"}
+```
+
+- An answer addresses one question. Identical words in another question
+  still require a fresh question reference and instruction.
+- Steering waits for the next point at which Pi takes input. For the first
+  steer omit `after`. For each later steer set `after` to the previous
+  observed steer's instruction ID. Competing callers cannot replace a
+  pending steer. Steering does not answer a question.
+- Stop initiates withdrawal. Check the job through `draining` to a terminal
+  state and inspect any effects. A worker's receipt of stop cannot establish
+  cleanup. The existing `cancel_task` also remains available by job ID,
+  including for queued work.
+
+After a lost reply repeat the exact command with the same instruction ID.
+The service returns its recorded disposition without sending it again.
+A changed retry or competing instruction returns `conflict`. A wrong turn
+or unknown question gives `stale`, an expired question gives `expired`
+and a closed delivery point can give `too_late`. An inaccessible job
+gives `not_found`. None of these commands starts a successor.
+
+The `directions` list in status shows accepted instructions in submission
+order. Read `kind: "direction"` in `read_thread` for the submitted text and
+worker observations. Submission order can differ from observation order.
+For example, while Pi waits for a tool result it can queue a steer, receive
+the answer and then read the steer.
+
+| Disposition | Evidence |
+| --- | --- |
+| `submitted` | The journal committed the instruction. |
+| `queued` | Pi queued the steer or the worker published a reply for the question tool. |
+| `observed` | The question tool accepted the matching reply, Pi emitted the exact steering message, or the worker acknowledged the stop. This does not establish compliance or job success. |
+| `undelivered` | The worker exited or recovery closed the turn without a matching observation. Receipt is unconfirmed. There is no automatic replay. |
+
+Run the following checks for two project callers, a separate denied scope,
+stock Pi and a controlled worker with a synthetic clock.
+
+```sh
+node --test --test-concurrency=1 test/direction.test.ts test/direction-pi.test.ts
+```
+
 ## Synthetic tool effects
 
-The project configuration permits only `read` or no tools. There is no
+The project can enable `read`, `ask`, both or neither. There is no
 project mutation tool to qualify. The following checks inject a separate
 synthetic writer into a disposable stock Pi run and exercise its journal
 with independent SQLite connections.

@@ -1,8 +1,9 @@
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
+import { directionChannel } from './directions.ts';
 import { prepare, verify } from './startup.ts';
 import { effectRequest, type EffectRequest } from './effects.ts';
-import type { Observation, TaskLaunch, TaskEvent, TaskOutcome } from './protocol.ts';
+import type { BindDirections, Observation, TaskLaunch, TaskEvent, TaskOutcome } from './protocol.ts';
 
 const attempt = z.object({
   attempt: z.int().positive(),
@@ -82,19 +83,25 @@ export async function execute(
   signal: AbortSignal,
   receive: (event: TaskEvent) => void,
   exchange?: (request: EffectRequest) => void,
+  bind?: BindDirections,
 ): Promise<TaskOutcome> {
   const { brief } = config;
   const emit = sequenceEvents(config, receive);
   const result: TaskOutcome = {};
   const client = prepare(config, home);
   const settled = Promise.withResolvers<void>();
+  const controls = directionChannel(config, home, signal, client, emit, () =>
+    settled.reject(Error('Direction unavailable')),
+  );
+  bind?.(controls.accept);
   let prompting = false;
   const abort = () => {
-    void client.abort().catch(() => settled.reject(Error('Abort unavailable')));
+    void controls.abort().catch(() => settled.reject(Error('Abort unavailable')));
   };
   client.onEvent((e) => {
     if (!prompting) return;
     try {
+      controls.event(e);
       if (
         e.type === 'entry_appended' &&
         e.entry.type === 'custom' &&
@@ -132,7 +139,7 @@ export async function execute(
         if (
           event.kind === 'tool_call' &&
           event.data.name !== config.fixture?.name &&
-          (!brief.tools.includes('read') || event.data.name !== 'read')
+          !brief.tools.some((name) => event.data.name === name)
         )
           result.failure = 'invalid_tool';
       }
@@ -147,11 +154,12 @@ export async function execute(
   try {
     await client.start();
     emit(await verify(client, config));
-    if (signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
+    if (!controls.verified() || signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
     const { model, effort, queue, ...assignment } = brief.input;
     prompting = true;
     if ((await client.prompt(JSON.stringify(assignment))) !== 'started')
       throw Error('Prompt not started');
+    controls.started();
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     await settled.promise;
@@ -160,6 +168,7 @@ export async function execute(
   } catch {
     result.failure = prompting ? 'unconfirmed' : 'worker_error';
   } finally {
+    controls.close();
     signal.removeEventListener('abort', abort);
     try {
       await client.stop();

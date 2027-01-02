@@ -30,7 +30,10 @@ export type TaskInput = z.infer<typeof taskInput>;
 
 const context = z.strictObject({
   workspace: z.string().regex(/^\/[^\0]*$/),
-  tools: z.array(z.literal('read')).max(1),
+  tools: z
+    .array(z.enum(['read', 'ask']))
+    .max(2)
+    .refine((tools) => new Set(tools).size === tools.length),
   duties: text,
   rules: text,
 });

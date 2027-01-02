@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { SettingsManager, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { z } from 'zod';
+import { registerAsk } from './directions.ts';
 import { requestStarted, requestReceived } from '../inference/receipts.ts';
 
 export async function readSource(workspace: string, path: string) {
@@ -49,6 +50,7 @@ export default function taskTools(pi: ExtensionAPI) {
     requestReceived(requestId ?? '');
     pi.appendEntry('dispatch-attempt', { attempt, phase: 'response', requestId });
   });
+  if (process.env.DISPATCH_ASK) registerAsk(pi, process.env.DISPATCH_ASK);
   if (process.env.DISPATCH_READ !== '1') return;
   pi.registerTool({
     name: 'read',

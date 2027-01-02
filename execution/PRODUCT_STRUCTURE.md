@@ -19,7 +19,8 @@ paths with the [proof](../README.md#design) and the
 
 The [read-only TASK path](../docs/first-return.md) and the proof use
 one listener, one journal, one scheduler and one process supervisor.
-The TASK path covers assignment, answer, recovery and scoped thread reads.
+The TASK path covers assignment, answer, recovery, scoped thread reads
+and direction of an active turn.
 The operation exchange uses a synthetic writer only in disposable tests.
 Later responsibilities in the table remain targets. See each contribution's
 `code_paths` and `checks` for the implementation and examination points.
@@ -119,7 +120,7 @@ that Dispatch uses.
 | IF-35 | MOD-07 | command line | macOS pressure probe via `sysctl -n kern.memorystatus_vm_pressure_level` | Bound the command wait. Distinguish a supported pressure reading from failure, malformed output and stale data. Unavailable evidence cannot justify increased admission or release. | DEL-02-03 | in step | exists | Follow the host command contract. Supply availability through IF-12. |
 | IF-34 | MOD-08 | stored format | Private Pi startup files `models.json` and `settings.json` | Bind the local provider, endpoint, model, effort mapping and limits to the authorized launch. Keep the credential by reference. Check effective agent retry, provider retry and compaction settings independently, including overrides. | DEL-01-02 | in step | exists | Follow the selected stock Pi settings and model schemas. Check again on resume. |
 | IF-14 | MOD-08 | process | Launch request, control and worker events over IPC | Carry frozen brief, thread, job, turn, session intent, operation identity and sequenced events including compaction and per-attempt observations. Preserve exact answer and stop reason. | DEL-01-02 | free | exists | Isolate worker from unrelated context. |
-| IF-15 | MOD-08 | process | Question and direction exchange | Bind delivery evidence to the exact turn and instruction. Reject stale input. | DEL-04-01 | in step | accepted | Uses Pi RPC and hooks. |
+| IF-15 | MOD-08 | process | Question and direction exchange | Bind delivery evidence to the exact turn and instruction. Reject stale input. | DEL-04-01 | in step | exists | Uses Pi RPC and hooks. An observed instruction and a queued instruction have different evidence. |
 | IF-16 | MOD-08 | in-process | Resume compatibility and ordered prompt | Verify predecessor and session facts. Expose incompatibility and compaction. Required changes supersede reuse. | DEL-04-02 | free | accepted | No tool replay for prefill. |
 | IF-30 | MOD-08 | process | Operation request, grant or refusal and result between Pi extension and worker | Identify job, turn and tool call including nested calls. Await the durable grant before mutation. An absent outcome remains unknown. | DEL-02-05 | in step | exists | Relay over IF-14. The synthetic writer exercises this exchange separately from E1. Q9 remains open for project mutations. |
 | IF-31 | MOD-08 | process | Proof question and marker reply | Publish one complete reply to the intended temporary worker home. | E1 src/lookup.ts | in step | exists | Producer in E1 src/pi-runner.ts. |

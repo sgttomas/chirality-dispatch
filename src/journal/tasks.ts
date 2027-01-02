@@ -9,6 +9,7 @@ import {
   type TaskInput,
 } from '../brief/index.ts';
 import type { Admission } from '../admission.ts';
+import { Directions } from './directions.ts';
 import { effectSummary, type EffectView } from './effects.ts';
 
 const terminalStop = z.enum(['stop', 'length', 'aborted', 'error']);
@@ -41,7 +42,8 @@ function requestIdentity(key: string, input: TaskInput, predecessor?: string) {
   return { requestKey, digest };
 }
 
-export type TaskReceipt = {
+export type TaskReceipt = ReturnType<Directions['summary']> & {
+  turn?: number;
   status: string;
   job_id?: string;
   thread_id?: string;
@@ -75,9 +77,14 @@ export type Binding = {
 export class Tasks {
   private db: DatabaseSync;
   private admission: Admission;
+  readonly directions: Directions;
   constructor(db: DatabaseSync, admission: Admission) {
     this.db = db;
     this.admission = admission;
+    // Upgrade the append trigger once. Delivery metadata can arrive after the
+    // last assistant message without becoming the ending of the answer.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_directions'").get())
+      db.exec('DROP TRIGGER IF EXISTS task_activity_append');
     db.exec(`
     CREATE TABLE IF NOT EXISTS task_jobs(
       job TEXT PRIMARY KEY REFERENCES jobs(id), version INTEGER NOT NULL CHECK(version=1),
@@ -110,11 +117,13 @@ export class Tasks {
     CREATE TRIGGER IF NOT EXISTS task_activity_append AFTER INSERT ON task_events BEGIN
       INSERT INTO task_activity(job,status,through,ending)
         SELECT id,status,NEW.sequence,
-          CASE WHEN json_extract(NEW.entry,'$.kind') NOT IN ${trailingKinds} THEN NEW.sequence END
+          CASE WHEN json_extract(NEW.entry,'$.kind') NOT IN ${trailingKinds}
+            AND json_extract(NEW.entry,'$.kind') <> 'direction' THEN NEW.sequence END
         FROM jobs WHERE id=NEW.job;
     END;
     `);
     this.bindLegacyResults();
+    this.directions = new Directions(db);
   }
 
   // In the same transaction as the activity backfill, bind only the recorded
@@ -191,7 +200,7 @@ export class Tasks {
   read(scope: string, id: string): TaskReceipt {
     const row = this.db
       .prepare(
-        `SELECT j.status,j.reason,t.thread,t.effort,m.model
+        `SELECT j.status,j.reason,t.thread,t.turn,t.effort,m.model
       FROM jobs j JOIN task_jobs t ON t.job=j.id JOIN job_models m ON m.job=j.id
       WHERE j.scope=? AND j.id=? AND t.version=1`,
       )
@@ -201,6 +210,8 @@ export class Tasks {
       status: String(row.status),
       job_id: id,
       thread_id: String(row.thread),
+      turn: Number(row.turn),
+      ...this.directions.summary(id),
       model: String(row.model),
       effort: String(row.effort),
       ...(row.reason ? { reason: String(row.reason) } : {}),
@@ -281,6 +292,15 @@ export class Tasks {
       missing: through !== row.retained || (!through && row.status === 'completed'),
     };
   }
+  // Worker IPC has its own sequence. Merge it with caller events under the
+  // same write lock so readers always see one contiguous journal sequence.
+  appendNext(scope: string, event: Omit<TaskEntry, 'sequence'>) {
+    const row = this.db
+      .prepare('SELECT through FROM task_activity WHERE job=? ORDER BY seq DESC LIMIT 1')
+      .get(event.job);
+    if (!row || !this.append(scope, { ...event, sequence: Number(row.through) + 1 }))
+      throw Error('Invalid thread event');
+  }
   append(scope: string, event: TaskEntry) {
     const { thread, job, turn, launch, sequence } = event;
     const row = this.db
@@ -288,7 +308,7 @@ export class Tasks {
         `INSERT INTO task_events(job,sequence,entry)
       SELECT t.job,?,? FROM task_jobs t JOIN jobs j ON j.id=t.job
       WHERE j.scope=? AND t.job=? AND t.thread=? AND t.turn=? AND t.launch=?
-      AND j.status IN ('running','draining') AND j.held=1
+      AND j.status IN ('running','waiting','draining') AND j.held=1
       AND ?=1+COALESCE((SELECT through FROM task_activity WHERE job=t.job ORDER BY seq DESC LIMIT 1),0)`,
       )
       .run(sequence, JSON.stringify(event), scope, job, thread, turn, launch, sequence);
@@ -437,6 +457,7 @@ export type TaskEntry = {
     | 'attempt'
     | 'compaction'
     | 'error'
+    | 'question'
     | 'direction'
     | 'effect'
     | 'check'

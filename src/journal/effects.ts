@@ -121,7 +121,9 @@ export class Effects {
     const local = source === 'operator';
     if (
       (outcome !== 'applied' && outcome !== 'failed') ||
-      (local ? state !== 'unknown' : state !== 'running' && state !== 'draining' && state !== 'cleaning')
+      (local
+        ? state !== 'unknown'
+        : state !== 'running' && state !== 'waiting' && state !== 'draining' && state !== 'cleaning')
     )
       return false;
     return (

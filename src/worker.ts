@@ -4,13 +4,14 @@ import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Interaction, Launch, Order } from './pi-runner.ts';
-import type { TaskEvent, TaskLaunch, TaskOutcome } from './pi/protocol.ts';
+import type { TaskEvent, TaskLaunch, TaskOutcome, BindDirections } from './pi/protocol.ts';
 import type { EffectPort } from './pi/effects.ts';
 import { taskEvents } from './supervision/events.ts';
 import { effectChannel } from './supervision/effects.ts';
 import { drain, groupAlive } from './supervision/drain.ts';
 
 export { idle, type LocalModel, type TaskEvent };
+export type { TaskDirection } from './pi/protocol.ts';
 export type { EffectCall, EffectPort } from './pi/effects.ts';
 export type Outcome = TaskOutcome & {
   clean: boolean;
@@ -30,6 +31,7 @@ export type ExecuteTask = (
   signal: AbortSignal,
   record: RecordEvent,
   effects?: EffectPort,
+  bind?: BindDirections,
 ) => Promise<Outcome>;
 
 export function piExecutor(local: LocalModel, stateDir?: string): Execute {
@@ -53,7 +55,7 @@ export function taskExecutor(
   fixture?: TaskLaunch['fixture'],
 ): ExecuteTask {
   validateEndpoint(local);
-  return async (task, signal, event, effects) => {
+  return async (task, signal, event, effects, bind) => {
     if (
       fixture &&
       (!effects || task.brief.tools.length || !/^http:\/\/127\.0\.0\.1:\d+\//.test(fixture.url))
@@ -73,6 +75,7 @@ export function taskExecutor(
       event,
       undefined,
       fixture ? effects : undefined,
+      bind,
     );
   };
 }
@@ -91,6 +94,7 @@ async function supervise(
   event: RecordEvent,
   interaction?: Interaction,
   effects?: EffectPort,
+  bind?: BindDirections,
 ): Promise<Outcome> {
   const dir = await mkdtemp(join(tmpdir(), 'dispatch-pi-'));
   try {
@@ -187,6 +191,11 @@ async function supervise(
       child.send(input, (error) => {
         if (error) fail();
       });
+      if (events)
+        bind?.((direction) => {
+          if (!outcome && child.connected && !signal.aborted)
+            child.send({ kind: 'direction', detail: direction }, () => {});
+        });
     } catch {
       fail();
     }

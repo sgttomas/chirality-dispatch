@@ -9,6 +9,8 @@ import {
   resultRequest,
   findRequest,
   threadRequest,
+  directRequest,
+  directDescription,
 } from './protocol.ts';
 
 function respond(call: () => object) {
@@ -28,6 +30,11 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
   const server = new McpServer({ name: 'chirality-dispatch-task', version: '1.0.0' });
   const views = taskViews(dispatch.ledger, scope);
   const threads = threadViews(dispatch.ledger, scope, source);
+  server.registerTool(
+    'direct_task',
+    { description: directDescription, inputSchema: directRequest },
+    (input) => respond(() => dispatch.directTask(scope, input)),
+  );
   server.registerTool(
     'find_tasks',
     {
@@ -80,7 +87,17 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
       inputSchema: resultRequest,
       annotations: { readOnlyHint: true },
     },
-    ({ job_id, offset }) => respond(() => views.result(job_id, offset)),
+    ({ job_id, offset }) =>
+      respond(() => {
+        const result = views.result(job_id, offset);
+        // Earlier project clients compare each page to cached metadata verbatim.
+        // Preserve their wire format on answers that could have such a prefix.
+        if (offset !== undefined && 'answer' in result && result.turn === 1 && !result.directions) {
+          const { turn, ...page } = result;
+          return page;
+        }
+        return result;
+      }),
   );
   server.registerTool(
     'cancel_task',

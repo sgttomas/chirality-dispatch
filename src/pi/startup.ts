@@ -97,7 +97,10 @@ export function prepare(launch: TaskLaunch, home: string) {
       PI_CODING_AGENT_DIR: agentDir,
       DISPATCH_WORKSPACE: brief.workspace,
       DISPATCH_ROLE: brief.duties + '\n\n' + brief.rules,
-      DISPATCH_READ: brief.tools.length ? '1' : '0',
+      DISPATCH_READ: brief.tools.includes('read') ? '1' : '0',
+      DISPATCH_ASK: brief.tools.includes('ask')
+        ? JSON.stringify({ thread, job: launch.job, turn: launch.turn, launch: launch.launch })
+        : '',
       DISPATCH_INFERENCE_KEY: apiKey,
       ...(fixture
         ? {
