@@ -23,7 +23,8 @@ assert.ok(!db.live() && (await idle(local)));
 db.close();
 const dir = mkdtempSync(join(stateDir, 'projects-'));
 const path = join(dir, 'proof.sqlite');
-const ledger = new Ledger(path, { workers: 3, queue: 16 });
+const ledger = new Ledger(path);
+ledger.configure({ workers: 3, queue: 16 }, local.model);
 const d = new Dispatch(ledger, piExecutor(local, dir));
 const unwatch = watchCapacity(d, ledger, local, 3);
 const tokens = [randomUUID(), randomUUID()];
@@ -88,8 +89,9 @@ try {
   assert.deepEqual(resumed.findings, { missing_basis: 1, revision_conflicts: 2 });
   assert.equal(resumed.session_id, hold);
   const log = new EvidenceReader(path);
-  const indices = log
-    .admissions()
+  const admissions = log.admissions();
+  for (const job of admissions) assert.equal(log.read(job).report.recordMatches, true);
+  const indices = admissions
     .map((job) => batch.findIndex((v) => v.job_id === job))
     .filter((i) => i !== -1);
   assert.equal(indices.length, 5);

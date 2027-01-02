@@ -41,7 +41,8 @@ const start = await status();
 assert.equal(start.loaded_models.includes(local.model), !cold, 'Check cold/warm state');
 const dir = mkdtempSync(join(stateDir, 'bench-'));
 const path = join(dir, 'measure.sqlite');
-const ledger = new Ledger(path, limit);
+const ledger = new Ledger(path);
+ledger.configure(limit, local.model);
 const dispatch = new Dispatch(ledger, piExecutor(local, dir));
 const db = new EvidenceReader(path);
 const unwatch = watchCapacity(dispatch, ledger, local, workers);
@@ -101,8 +102,9 @@ try {
     await delay(100);
   }
   const after = await status();
-  const rows = db.timings().map(({ status, submitted, admitted, ended }) => {
+  const rows = db.timings().map(({ job, status, submitted, admitted, ended }) => {
     assert.ok(admitted !== null && ended !== null, 'Incomplete timing record');
+    if (status === 'completed') assert.equal(db.read(job).report.recordMatches, true);
     return { status, submitted, admitted, ended };
   });
   const verified = rows.filter((row) => row.status === 'completed').length;
