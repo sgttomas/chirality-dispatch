@@ -1,6 +1,7 @@
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
 import { prepare, verify } from './startup.ts';
+import { effectRequest, type EffectRequest } from './effects.ts';
 import type { Observation, TaskLaunch, TaskEvent, TaskOutcome } from './protocol.ts';
 
 const attempt = z.object({
@@ -80,6 +81,7 @@ export async function execute(
   home: string,
   signal: AbortSignal,
   receive: (event: TaskEvent) => void,
+  exchange?: (request: EffectRequest) => void,
 ): Promise<TaskOutcome> {
   const { brief } = config;
   const emit = sequenceEvents(config, receive);
@@ -93,6 +95,33 @@ export async function execute(
   client.onEvent((e) => {
     if (!prompting) return;
     try {
+      if (
+        e.type === 'entry_appended' &&
+        e.entry.type === 'custom' &&
+        e.entry.customType === 'dispatch-effect'
+      ) {
+        if (!config.fixture || !exchange) throw Error('Unexpected effect');
+        const request = effectRequest.parse(e.entry.data);
+        const { call, phase } = request;
+        const tool = {
+          operation: call.operation,
+          name: call.name,
+          ...(call.parent ? { parent: call.parent } : {}),
+        };
+        // A nested invocation has no separate Pi execution start/end frame.
+        if (call.parent && phase === 'grant')
+          emit({ origin: 'pi', kind: 'tool_call', data: { ...tool, args: {} } });
+        const effect = phase === 'grant' ? 'grant_requested' : (`reported_${phase}` as const);
+        emit({ origin: 'tool', kind: 'operation', data: { ...tool, effect } });
+        exchange(request);
+        if (call.parent && phase !== 'grant')
+          emit({
+            origin: 'tool',
+            kind: 'tool_result',
+            data: { ...tool, result: phase, isError: phase === 'failed' },
+          });
+        return;
+      }
       const event = observe(e);
       if (event) {
         emit(event);
@@ -100,7 +129,11 @@ export async function execute(
           result.stop = event.data.stop;
           result.answer = assistantAnswer(event.data);
         }
-        if (event.kind === 'tool_call' && (!brief.tools.includes('read') || event.data.name !== 'read'))
+        if (
+          event.kind === 'tool_call' &&
+          event.data.name !== config.fixture?.name &&
+          (!brief.tools.includes('read') || event.data.name !== 'read')
+        )
           result.failure = 'invalid_tool';
       }
       if (e.type === 'agent_settled') {

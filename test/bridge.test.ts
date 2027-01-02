@@ -313,6 +313,8 @@ test(
     const { call, client } = await stdio(t, url, path);
     assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), [
       'cancel_task',
+      'find_tasks',
+      'read_thread',
       'recover_task',
       'start_task',
       'task_result',

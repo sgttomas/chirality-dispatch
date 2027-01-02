@@ -5,10 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Interaction, Launch, Order } from './pi-runner.ts';
 import type { TaskEvent, TaskLaunch, TaskOutcome } from './pi/protocol.ts';
+import type { EffectPort } from './pi/effects.ts';
 import { taskEvents } from './supervision/events.ts';
+import { effectChannel } from './supervision/effects.ts';
 import { drain, groupAlive } from './supervision/drain.ts';
 
 export { idle, type LocalModel, type TaskEvent };
+export type { EffectCall, EffectPort } from './pi/effects.ts';
 export type Outcome = TaskOutcome & {
   clean: boolean;
   groupExited?: boolean;
@@ -26,6 +29,7 @@ export type ExecuteTask = (
   task: Assignment,
   signal: AbortSignal,
   record: RecordEvent,
+  effects?: EffectPort,
 ) => Promise<Outcome>;
 
 export function piExecutor(local: LocalModel, stateDir?: string): Execute {
@@ -43,9 +47,18 @@ export function piExecutor(local: LocalModel, stateDir?: string): Execute {
   };
 }
 
-export function taskExecutor(local: LocalModel, stateDir: string): ExecuteTask {
+export function taskExecutor(
+  local: LocalModel,
+  stateDir: string,
+  fixture?: TaskLaunch['fixture'],
+): ExecuteTask {
   validateEndpoint(local);
-  return async (task, signal, event) => {
+  return async (task, signal, event, effects) => {
+    if (
+      fixture &&
+      (!effects || task.brief.tools.length || !/^http:\/\/127\.0\.0\.1:\d+\//.test(fixture.url))
+    )
+      throw Error('Invalid synthetic writer');
     const root = join(stateDir, 'sessions');
     await mkdir(root, { recursive: true, mode: 0o700 });
     return supervise(
@@ -54,9 +67,12 @@ export function taskExecutor(local: LocalModel, stateDir: string): ExecuteTask {
         ...local,
         model: task.brief.model,
         sessionDir: join(root, task.thread),
+        fixture,
       },
       signal,
       event,
+      undefined,
+      fixture ? effects : undefined,
     );
   };
 }
@@ -74,6 +90,7 @@ async function supervise(
   signal: AbortSignal,
   event: RecordEvent,
   interaction?: Interaction,
+  effects?: EffectPort,
 ): Promise<Outcome> {
   const dir = await mkdtemp(join(tmpdir(), 'dispatch-pi-'));
   try {
@@ -107,6 +124,7 @@ async function supervise(
     let proofVerified = false;
     let modelTurns = 0;
     const events = 'brief' in input ? taskEvents(input, (detail) => event('event', detail)) : undefined;
+    const respond = 'brief' in input && effects ? effectChannel(input, dir, signal, effects) : undefined;
     let broken = false;
     function fail() {
       broken = true;
@@ -118,6 +136,7 @@ async function supervise(
       try {
         if (outcome) throw Error('Event after result');
         if (kind === 'result') outcome = detail;
+        else if (kind === 'effect' && respond) respond(detail);
         else if (events) {
           if (kind !== 'event') throw Error('Unexpected worker event');
           events.accept(detail);

@@ -5,7 +5,7 @@ import type { Order } from './register.ts';
 import type { Control, Selection, Focus, FollowAction } from './review.ts';
 import { recheckBrief, type ProjectPolicy, type TaskInput } from './brief/index.ts';
 import type { TaskReceipt } from './journal/tasks.ts';
-import type { Execute, ExecuteTask, TaskEvent } from './worker.ts';
+import type { Execute, ExecuteTask, TaskEvent, EffectCall } from './worker.ts';
 export type { Execute };
 
 type TaskRuntime = {
@@ -199,8 +199,24 @@ export class Dispatch {
             const check = policy
               ? recheckBrief(task.brief, policy)
               : { ok: false as const, reason: 'access_removed' };
+            const matches = (call: EffectCall) =>
+              call.job === id &&
+              call.thread === task.thread &&
+              call.turn === task.turn &&
+              call.launch === task.launch;
             result = check.ok
-              ? await this.tasks!.execute(task, control.signal, event)
+              ? await this.tasks!.execute(task, control.signal, event, {
+                  grant: (call) => {
+                    this.expireActive(a);
+                    return (
+                      !control.signal.aborted &&
+                      matches(call) &&
+                      this.ledger.grantEffect(scope, call, a.expires)
+                    );
+                  },
+                  receipt: (call, outcome) =>
+                    matches(call) && this.ledger.receiveEffect(scope, call, outcome),
+                })
               : { clean: true, refusal: check.reason };
           } else if (!this.ledger.proofModelMatches(id))
             result = { clean: true, failure: 'worker_error' };

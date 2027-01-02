@@ -11,6 +11,7 @@ import { submission } from './register.ts';
 import { scopeOf, type Client } from './service/identity.ts';
 import { taskPath } from './service/protocol.ts';
 import { taskTools } from './service/catalogue.ts';
+import type { SessionSource } from './threads/read.ts';
 
 export function hash(token: string) {
   return createHash('sha256').update(token).digest('hex');
@@ -90,7 +91,7 @@ function tools(d: Dispatch, scope: string) {
   );
   return s;
 }
-export function listener(d: Dispatch, clients: Client[], publicHost?: string) {
+export function listener(d: Dispatch, clients: Client[], publicHost?: string, source?: SessionSource) {
   const hosts = new Set(['localhost', '127.0.0.1', publicHost].filter(Boolean));
   return createServer(
     { requestTimeout: 15000, headersTimeout: 10000, maxHeaderSize: 16384 },
@@ -123,7 +124,7 @@ export function listener(d: Dispatch, clients: Client[], publicHost?: string) {
           parts.push(part);
         }
         const input = JSON.parse(Buffer.concat(parts).toString());
-        const s = task ? taskTools(d, scopeOf(match)) : tools(d, scopeOf(match));
+        const s = task ? taskTools(d, scopeOf(match), source) : tools(d, scopeOf(match));
         const transport = new NodeStreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
           enableJsonResponse: true,

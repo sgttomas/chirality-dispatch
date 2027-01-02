@@ -19,7 +19,8 @@ paths with the [proof](../README.md#design) and the
 
 The [read-only TASK path](../docs/first-return.md) and the proof use
 one listener, one journal, one scheduler and one process supervisor.
-The first path covers assignment through full answer and caller recovery.
+The TASK path covers assignment, answer, recovery and scoped thread reads.
+The operation exchange uses a synthetic writer only in disposable tests.
 Later responsibilities in the table remain targets. See each contribution's
 `code_paths` and `checks` for the implementation and examination points.
 
@@ -111,7 +112,7 @@ that Dispatch uses.
 | IF-08 | MOD-06 | stored format | Versioned job and evidence records with legacy reader | Retain scoped original request, chosen pair, predecessor, receipts and history through reopen. | DEL-02-02 | versioned | exists | SQL layout private. Preserve E1 evidence. |
 | IF-09 | MOD-06 | in-process | Atomic scoped receipt, reservation, transitions and recovery | Look up scoped key before resolving defaults. Compare original input including queue consent and omissions. No worker for queued jobs. No replay of uncertain work. | DEL-02-02 | free | exists | One transaction for claim and status. |
 | IF-10 | MOD-06 | in-process | Ordered event append and scoped read | Enforce client, project and record kind even for exact IDs. Carry thread, job, turn, sequence, origin and typed events for tools, effects, compaction and inference attempts. Retain original answer, completeness and tool and source references. | DEL-03-01 | free | exists | Compaction never rewrites this record. |
-| IF-11 | MOD-06 | in-process | Operation receipt and reconciliation | Key by job, turn and operation. Commit admission before grant and preserve independent receipts even after cancellation. | DEL-02-05 | free | accepted | Unresolved effects keep the hold. |
+| IF-11 | MOD-06 | in-process | Operation receipt and reconciliation | Key by job, turn and operation. Commit admission before grant and preserve independent receipts even after cancellation. | DEL-02-05 | free | exists | Unresolved effects keep the hold. Local resolution and release are separate. |
 | IF-12 | MOD-07 | in-process | Model activity and cleanup observations | Bind observations to the effective model and launch. Missing identity needs independent evidence. | DEL-02-03 | free | exists | Includes pressure availability. |
 | IF-13 | MOD-07 | in-process | Per-attempt measurement | Preserve presence and units. Fresh equals total less cached. Time request to first generated token, excluding queue. | DEL-05-02 | free | accepted | Never infer availability from a default zero. |
 | IF-29 | MOD-07 | stored format | Per-launch inference receipt stream between extension and supervisor | Pair start records with distinct request IDs. Missing, partial or duplicate evidence cannot authorize release. | [DEL-02-03 shared receipt format](../src/inference/receipts.ts) | free | exists | [Proof](../src/lookup.ts) and [TASK](../src/pi/extension.ts) write the E1 requests stream. [Supervision](../src/worker.ts) reads it and checks attribution before [release](../src/supervision/drain.ts). |
@@ -120,7 +121,7 @@ that Dispatch uses.
 | IF-14 | MOD-08 | process | Launch request, control and worker events over IPC | Carry frozen brief, thread, job, turn, session intent, operation identity and sequenced events including compaction and per-attempt observations. Preserve exact answer and stop reason. | DEL-01-02 | free | exists | Isolate worker from unrelated context. |
 | IF-15 | MOD-08 | process | Question and direction exchange | Bind delivery evidence to the exact turn and instruction. Reject stale input. | DEL-04-01 | in step | accepted | Uses Pi RPC and hooks. |
 | IF-16 | MOD-08 | in-process | Resume compatibility and ordered prompt | Verify predecessor and session facts. Expose incompatibility and compaction. Required changes supersede reuse. | DEL-04-02 | free | accepted | No tool replay for prefill. |
-| IF-30 | MOD-08 | process | Operation request, grant or refusal and result between Pi extension and worker | Identify job, turn and tool call including nested calls. Await the durable grant before mutation. An absent outcome remains unknown. | DEL-02-05 | in step | accepted | Relay over IF-14. Keep E1’s proof exchange isolated. |
+| IF-30 | MOD-08 | process | Operation request, grant or refusal and result between Pi extension and worker | Identify job, turn and tool call including nested calls. Await the durable grant before mutation. An absent outcome remains unknown. | DEL-02-05 | in step | exists | Relay over IF-14. The synthetic writer exercises this exchange separately from E1. Q9 remains open for project mutations. |
 | IF-31 | MOD-08 | process | Proof question and marker reply | Publish one complete reply to the intended temporary worker home. | E1 src/lookup.ts | in step | exists | Producer in E1 src/pi-runner.ts. |
 | IF-33 | MOD-08 | in-process | Non-prompting inspection by scoped session binding | Check current session identity, workspace and accessibility using IF-02. Distinguish a known expiry from an inconclusive lookup. Recheck compatibility on launch. | DEL-01-02 | in step | exists | Pi 1.12.0 SessionManager.findById is best effort. No session path from the caller. |
 | IF-17 | MOD-09 | in-process | Supervised execution and abort | Forward typed IF-14 events intact. Preserve attribution through exit, signal, cleanup and hold. | DEL-02-03 | free | exists | No dependency on client connection. |
