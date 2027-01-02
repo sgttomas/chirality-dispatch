@@ -24,6 +24,16 @@ const terminalMessage = z.object({
   }),
 });
 
+// Explicit answer events carried only text. The saved result supplied the stop.
+const legacyEnding = z.discriminatedUnion('kind', [
+  terminalMessage,
+  z.object({
+    kind: z.literal('answer'),
+    origin: z.literal('worker'),
+    data: z.strictObject({ text: z.string() }),
+  }),
+]);
+
 function requestIdentity(key: string, input: TaskInput, predecessor?: string) {
   // The colon is outside the proof key alphabet, preserving its unique index and old rows.
   const requestKey = 'task:' + key;
@@ -122,23 +132,38 @@ export class Tasks {
       SELECT t.thread,t.launch,t.turn,t.result,e.entry,e.sequence
       FROM task_jobs t JOIN task_events e ON e.job=t.job
       WHERE t.job=? AND e.sequence=(SELECT max(ending) FROM task_activity WHERE job=t.job)`);
+    // Pi can abort after emitting the assistant message. The worker exit
+    // records the override even if the service stops before cleanup finishes.
+    const exit = this.db.prepare(`
+      SELECT CASE WHEN json_valid(e.detail) THEN json_extract(e.detail,'$.stop') END AS stop
+      FROM events e JOIN jobs j ON j.id=e.job
+      WHERE e.job=? AND e.kind='worker_exit'
+        AND j.status IN ('cleaning','draining','cancelled','failed','unknown')
+      ORDER BY e.seq DESC LIMIT 1`);
     for (const { job } of legacy) {
       const row = lookup.get(job!);
       if (!row) continue;
       const entry: TaskEntry = JSON.parse(String(row.entry));
-      const message = terminalMessage.safeParse(entry).data;
+      const ending = legacyEnding.safeParse(entry).data;
       const saved: TaskResult = JSON.parse(String(row.result));
       if (
-        entry.job === job &&
-        entry.thread === row.thread &&
-        entry.turn === row.turn &&
-        entry.launch === row.launch &&
-        entry.sequence === row.sequence &&
-        message &&
-        saved?.origin === 'worker' &&
-        typeof saved.complete === 'boolean' &&
-        saved.answer === message.data.text &&
-        saved.stop === message.data.stop
+        !ending ||
+        entry.job !== job ||
+        entry.thread !== row.thread ||
+        entry.turn !== row.turn ||
+        entry.launch !== row.launch ||
+        entry.sequence !== row.sequence ||
+        saved?.origin !== 'worker' ||
+        typeof saved.complete !== 'boolean' ||
+        !terminalStop.safeParse(saved.stop).success ||
+        (saved.complete && saved.stop !== 'stop') ||
+        saved.answer !== ending.data.text
+      )
+        continue;
+      if (
+        ending.kind === 'answer' ||
+        saved.stop === ending.data.stop ||
+        (saved.stop === 'aborted' && !saved.complete && exit.get(job!)?.stop === 'aborted')
       )
         this.saveResult(String(job), saved);
     }

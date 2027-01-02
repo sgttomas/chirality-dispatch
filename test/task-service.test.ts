@@ -321,6 +321,17 @@ test(
   },
 );
 
+function legacyJournal(path: string) {
+  const db = new DatabaseSync(path);
+  db.exec(`
+    DROP TRIGGER task_transition;
+    DROP TRIGGER task_activity_append;
+    DROP TABLE task_activity;
+    UPDATE task_jobs SET result=json_remove(result,'$.ending');
+  `);
+  return db;
+}
+
 test('older TASKs reopen with scoped search, selective history and their saved answer', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'task-index-'));
   const path = join(dir, 'db');
@@ -346,14 +357,7 @@ test('older TASKs reopen with scoped search, selective history and their saved a
   old.close();
 
   // Recreate the earlier format, including its unmarked assistant event.
-  const db = new DatabaseSync(path);
-  db.exec(`
-    DROP TRIGGER task_transition;
-    DROP TRIGGER task_activity_append;
-    DROP TABLE task_activity;
-    UPDATE task_jobs SET result=json_remove(result,'$.ending');
-  `);
-  db.close();
+  legacyJournal(path).close();
 
   const current = new Ledger(path);
   try {
@@ -431,13 +435,7 @@ for (const removal of ['terminal event', 'all events']) {
       return { kind, job, thread, saved, trusted };
     });
     source.close();
-    const db = new DatabaseSync(path);
-    db.exec(`
-      DROP TRIGGER task_transition;
-      DROP TRIGGER task_activity_append;
-      DROP TABLE task_activity;
-      UPDATE task_jobs SET result=json_remove(result,'$.ending');
-    `);
+    const db = legacyJournal(path);
     for (const { kind, job } of rows) {
       if (kind === 'stale')
         db.prepare(
@@ -489,3 +487,156 @@ for (const removal of ['terminal event', 'all events']) {
     }
   });
 }
+
+test('migration keeps a later aborted worker exit only with corroborating evidence', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'task-abort-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [stage, stop, state] of [
+    ['cancel', 'stop', 'cancelled'],
+    ['unmarked', 'length', 'cancelled'],
+    ['deadline', 'length', 'failed'],
+    ['failed', 'error', 'failed'],
+    ['cleaning', 'stop', 'unknown'],
+    ['draining', 'length', 'unknown'],
+    ['missing exit', 'stop', 'cancelled'],
+    ['wrong exit', 'stop', 'cancelled'],
+    ['claimed complete', 'stop', 'cancelled'],
+  ] as const) {
+    const path = join(dir, stage);
+    const source = new Ledger(path);
+    const job = source.submitTask('one', randomUUID(), { brief: stage }, policy).view.job_id!;
+    const { thread, launch, turn } = source.taskBinding('one', job)!;
+    const answer = 'Partial return: ' + stage;
+    assert.ok(source.start(job));
+    assert.ok(
+      source.appendTask('one', {
+        job,
+        thread,
+        launch,
+        turn,
+        sequence: 1,
+        origin: 'worker',
+        kind: 'message',
+        data: {
+          role: 'assistant',
+          text: answer,
+          stop,
+          ...(stage === 'unmarked' ? {} : { hasToolCall: false }),
+        },
+      }),
+    );
+    if (stage !== 'cleaning' && stage !== 'failed')
+      source.cancelTask('one', job, stage === 'deadline' ? 'deadline' : 'cancel_requested');
+    const outcome = { answer, stop: 'aborted', clean: true, failure: 'worker_error' as const };
+    source.taskExited('one', job, outcome);
+    if (stage !== 'cleaning' && stage !== 'draining') source.finish(job, outcome);
+    source.close();
+    const db = legacyJournal(path);
+    if (stage === 'missing exit') db.exec("DELETE FROM events WHERE kind='worker_exit'");
+    if (stage === 'wrong exit')
+      db.exec("UPDATE events SET detail=json_set(detail,'$.stop','length') WHERE kind='worker_exit'");
+    if (stage === 'claimed complete')
+      db.exec("UPDATE task_jobs SET result=json_set(result,'$.complete',json('true'))");
+    const valid = !['missing exit', 'wrong exit', 'claimed complete'].includes(stage);
+    const expected = { answer, stop: 'aborted', complete: false, origin: 'worker' };
+    let upgraded = new Ledger(path);
+    try {
+      upgraded.recover();
+      assert.equal(upgraded.readTask('one', job).status, state);
+      assert.deepEqual(upgraded.taskResult('one', job), valid ? expected : { ...expected, stop }, stage);
+      db.exec('DELETE FROM task_events');
+      upgraded.close();
+      upgraded = new Ledger(path);
+      assert.equal(upgraded.readTask('one', job).status, state);
+      assert.deepEqual(upgraded.taskResult('one', job), valid ? expected : undefined, stage);
+    } finally {
+      upgraded.close();
+      db.close();
+    }
+  }
+});
+
+test('migration binds explicit worker answers only to matching returns and identities', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'task-answer-'));
+  const path = join(dir, 'db');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = new Ledger(path);
+  const answer = '🧭'.repeat(4200) + '\u0000Final qualification.';
+  const invalid: Record<string, object> = {
+    job: { job: randomUUID() },
+    thread: { thread: randomUUID() },
+    launch: { launch: randomUUID() },
+    turn: { turn: 2 },
+    sequence: { sequence: 1 },
+    origin: { origin: 'caller' },
+    text: { data: { text: 'Different answer' } },
+    mixed: { data: { hasToolCall: true } },
+  };
+  const stops = ['stop', 'length', 'aborted', 'error'];
+  const cases = [...stops, ...Object.keys(invalid), 'saved origin', 'bad stop', 'bad completeness'];
+  const rows = cases.map((kind) => {
+    const trusted = stops.includes(kind);
+    const stop = trusted ? kind : 'stop';
+    const job = old.submitTask('one', randomUUID(), { brief: kind }, policy).view.job_id!;
+    const { thread, launch, turn } = old.taskBinding('one', job)!;
+    const identity = { job, thread, launch, turn };
+    assert.ok(old.start(job));
+    assert.ok(
+      old.appendTask('one', {
+        ...identity,
+        sequence: 1,
+        origin: 'worker',
+        kind: 'message',
+        data: { text: answer },
+      }),
+    );
+    assert.ok(
+      old.appendTask('one', {
+        ...identity,
+        sequence: 2,
+        origin: 'worker',
+        kind: 'answer',
+        data: { text: answer },
+      }),
+    );
+    old.finish(job, { answer, stop, clean: true });
+    const saved = { answer, stop, origin: 'worker', complete: stop === 'stop' };
+    assert.deepEqual(old.taskResult('one', job), saved);
+    return { kind, job, thread, saved, trusted };
+  });
+  old.close();
+  const db = legacyJournal(path);
+  const changeEvent = db.prepare(
+    'UPDATE task_events SET entry=json_patch(entry,?) WHERE job=? AND sequence=2',
+  );
+  const changeResult = db.prepare('UPDATE task_jobs SET result=json_patch(result,?) WHERE job=?');
+  for (const { kind, job } of rows) {
+    if (invalid[kind]) changeEvent.run(JSON.stringify(invalid[kind]), job);
+    if (kind === 'saved origin') changeResult.run('{"origin":"caller"}', job);
+    if (kind === 'bad stop') changeResult.run('{"stop":"toolUse","complete":false}', job);
+    if (kind === 'bad completeness') changeResult.run('{"stop":"length","complete":true}', job);
+  }
+  const binding = db.prepare(
+    "SELECT json_extract(result,'$.ending') AS ending FROM task_jobs WHERE job=?",
+  );
+  for (const remove of [3, 2, 1]) {
+    db.prepare('DELETE FROM task_events WHERE sequence>=?').run(remove);
+    const current = new Ledger(path);
+    try {
+      for (const { kind, job, thread, saved, trusted } of rows) {
+        const result = current.taskResult('one', job);
+        assert.equal(!!result, trusted, kind);
+        assert.equal(binding.get(job)!.ending, trusted ? 2 : null, kind);
+        if (trusted) {
+          assert.deepEqual(result, saved);
+          const page = threadViews(current, 'one').read({ thread_id: thread });
+          assert.ok('history' in page && page.history === (remove === 3 ? 'present' : 'missing'));
+        }
+        assert.equal(current.taskResult('foreign', job), undefined);
+      }
+    } finally {
+      current.close();
+    }
+  }
+  db.close();
+});

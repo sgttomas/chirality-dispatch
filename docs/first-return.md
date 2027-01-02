@@ -166,11 +166,18 @@ without a tool call can supply the answer.
 
 Early development builds omitted tool presence from assistant events.
 An unmarked event alone stays in history because the reader cannot tell
-whether it included a tool call. On upgrade, the journal checks an older
-saved result against the recorded terminal assistant message, including
-its identity, wording and stop reason. A match preserves the answer and
-its completeness even if that event later disappears. Missing history
-still shows as a gap. Earlier words cannot substitute for a missing ending.
+whether it included a tool call. On upgrade, the journal matches the
+saved worker result to the terminal event by job, thread, launch, turn,
+sequence and exact text. An older explicit worker `answer` event stores
+only text, so the saved result supplies its terminal stop and completeness.
+
+For assistant messages the stop reasons must agree unless Pi aborted
+after emitting the message. That exception requires an incomplete
+return and an aborted worker exit recorded for the same job. It also
+applies when cleanup was interrupted. A match
+preserves the answer and its completeness even if the message later
+disappears. Missing history still shows as a gap. Earlier words cannot
+substitute for a missing ending.
 
 Scoped cleanup requires two consecutive observations
 excluding every attributed request across all reported models. Only a
