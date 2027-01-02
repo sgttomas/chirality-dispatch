@@ -131,6 +131,11 @@ unloaded. The script does not unload any model.
 
 ## T3 Code
 
+This registration serves the six proof tools. For TASKs, use the
+[project registration](first-return.md#isolated-project-example). Check
+the [caller compatibility matrix](caller-transition.md) for tested
+combinations, certificate limits and the outstanding installed inventory.
+
 Register a project MCP command named `chirality-dispatch` using the absolute Node
 executable and three arguments. Supply the absolute path to `scripts/t3.ts` on the
 client, the private HTTPS URL ending in `/mcp`, and the absolute path of the client's

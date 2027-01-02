@@ -10,14 +10,16 @@ import { test, type TestContext } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { Dispatch } from '../src/dispatch.ts';
+import { Dispatch, type Execute } from '../src/dispatch.ts';
 import { hash, listener } from '../src/http.ts';
 import { measurements } from '../src/inference/measurements.ts';
+import { EvidenceReader } from '../src/journal/evidence.ts';
 import { Ledger } from '../src/ledger.ts';
 import type { Observation } from '../src/pi/protocol.ts';
 import { scopeOf } from '../src/service/identity.ts';
 import type { ExecuteTask } from '../src/worker.ts';
 import { certificate } from './certificate.ts';
+import { full, legacyDatabase, narrowed, proofTools, saved } from './legacy.ts';
 
 const pair = { model: 'synthetic', effort: 'low' } as const;
 const requestId = (turn: number, attempt: number) =>
@@ -166,7 +168,7 @@ function expected(turn: number, positions: number[]) {
   );
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, proof?: Execute) {
   const root = mkdtempSync(join(tmpdir(), 'usage-transport-'));
   const tls = certificate(root);
   const trust = getCACertificates();
@@ -180,12 +182,14 @@ async function fixture(t: TestContext) {
     supported: [pair],
     permitted: [pair],
   };
-  const path = join(root, 'journal');
+  const legacy = proof && legacyDatabase(join(root, 'earlier'));
+  const path = legacy?.path ?? join(root, 'journal');
   const ledger = new Ledger(path, { workers: 1, queue: 1 });
+  const evidence = legacy && new EvidenceReader(path);
   const clock = { now: Date.now() };
   t.mock.method(Date, 'now', () => clock.now);
   const launches: string[] = [];
-  const dispatch = new Dispatch(ledger, async () => assert.fail(), 30000, 0, {
+  const dispatch = new Dispatch(ledger, proof ?? (async () => assert.fail()), 30000, 0, {
     policy: () => policy,
     inspect: (_, prior, snapshot) => (prior.launch === snapshot ? undefined : 'session_mismatch'),
     execute: async (...args) => {
@@ -196,9 +200,10 @@ async function fixture(t: TestContext) {
     },
   });
   const tokens = [randomUUID(), randomUUID(), randomUUID()];
+  const [owner, project] = legacy ? ['alice', 'legacy'] : ['caller', 'shared'];
   const identities = tokens.map((token, i) => ({
-    client: i === 1 ? 'other' : 'caller',
-    project: i === 2 ? 'other' : 'shared',
+    client: i === 1 ? 'other' : owner,
+    project: i === 2 ? 'other' : project,
     sha256: hash(token),
     task: { version: 1 as const, ...policy },
   }));
@@ -208,6 +213,7 @@ async function fixture(t: TestContext) {
   t.after(async () => {
     await Promise.all(Array.from(clients, (c) => c.close()));
     await dispatch.stop();
+    evidence?.close();
     ledger.close();
     server.closeAllConnections();
     server.close();
@@ -218,8 +224,9 @@ async function fixture(t: TestContext) {
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  const endpoint = 'https://127.0.0.1:' + address.port + '/task/v1/mcp';
-  async function open(mode: 'stdio' | 'https', who = 0) {
+  const base = 'https://127.0.0.1:' + address.port;
+  async function open(mode: 'stdio' | 'https', who = 0, route: 'task' | 'proof' = 'task') {
+    const endpoint = base + (route === 'proof' ? '/mcp' : '/task/v1/mcp');
     const client = new Client({ name: 'usage', version: '1' });
     clients.add(client);
     const token = tokens[who]!;
@@ -230,7 +237,10 @@ async function fixture(t: TestContext) {
       await client.connect(
         new StdioClientTransport({
           command: process.execPath,
-          args: [resolve('scripts/connection/task.ts'), endpoint, file, root],
+          args:
+            route === 'proof'
+              ? [resolve('scripts/t3.ts'), endpoint, file]
+              : [resolve('scripts/connection/task.ts'), endpoint, file, root],
           env: { NODE_EXTRA_CA_CERTS: join(root, 'cert.pem'), TMPDIR: root },
         }),
       );
@@ -243,27 +253,37 @@ async function fixture(t: TestContext) {
             if (drop) {
               drop = false;
               await reply.arrayBuffer();
-              throw Error('Lost usage response');
+              throw Error(proof ? 'Lost submission response' : 'Lost usage response');
             }
             return reply;
           },
         }),
       );
     }
-    const detail = (await client.listTools()).tools.find((tool) => tool.name === 'task_usage');
-    assert.equal(detail?.annotations?.readOnlyHint, true);
-    async function call(name: string, args: Record<string, unknown>) {
+    const { tools } = await client.listTools();
+    if (route === 'task')
+      assert.equal(tools.find((tool) => tool.name === 'task_usage')?.annotations?.readOnlyHint, true);
+    async function raw(name: string, args: Record<string, unknown>) {
       const reply = await client.callTool({ name, arguments: args });
+      const fields = JSON.stringify([reply.content, reply.structuredContent]);
+      assert.ok(tokens.every((value) => !fields.includes(value)));
+      assert.doesNotMatch(fields, /PRIVATE_ANSWER|PRIVATE_ERROR/);
+      if (route === 'proof') assert.doesNotMatch(fields, /R[1-4]|Saved answer|prompt_tokens|raw marker/);
+      return reply;
+    }
+    async function call(name: string, args: Record<string, unknown>) {
+      const reply = await raw(name, args);
       assert.ok(!reply.isError && reply.structuredContent, name);
       const text = JSON.stringify(reply.structuredContent);
       assert.deepEqual(reply.content, [{ type: 'text', text }]);
-      assert.ok(tokens.every((value) => !text.includes(value)));
       if (name === 'task_usage')
         assert.doesNotMatch(text, /raw marker|generated text|Saved answer|prompt_tokens/);
       return reply.structuredContent as Record<string, unknown>;
     }
     return {
       call,
+      raw,
+      names: tools.map((tool) => tool.name).sort(),
       dropNext: () => {
         drop = true;
       },
@@ -273,7 +293,17 @@ async function fixture(t: TestContext) {
       },
     };
   }
-  return { open, ledger, path, dispatch, launches, clock, scope: scopeOf(identities[0]!) };
+  return {
+    open,
+    ledger,
+    path,
+    dispatch,
+    launches,
+    legacy,
+    evidence,
+    clock,
+    scope: scopeOf(identities[0]!),
+  };
 }
 
 test(
@@ -422,5 +452,189 @@ test(
       });
     }
     assert.deepEqual(launches, [job_id, second.job_id]);
+  },
+);
+
+test(
+  'caller transition keeps the proof and TASK registrations separate on one HTTPS service',
+  { timeout: 30000 },
+  async (t) => {
+    const proofLaunches: string[] = [];
+    const f = await fixture(t, async (order, signal, record, review) => {
+      proofLaunches.push(order.client_request_id);
+      if (order.client_request_id === 'bad-answer') return { clean: true, answer: 'PRIVATE_ANSWER' };
+      if (order.client_request_id === 'bad-worker') throw Error('PRIVATE_ERROR');
+      if (!review) return { clean: true, answer: JSON.stringify(full) };
+      const answered = Promise.withResolvers<void>();
+      signal.addEventListener('abort', () => answered.resolve(), { once: true });
+      review.bind((control) => {
+        if (control.type === 'steer') record('steer_delivered');
+        if (control.type === 'answer') answered.resolve();
+      });
+      record('question');
+      await answered.promise;
+      return { clean: true, answer: JSON.stringify(narrowed) };
+    });
+    const { evidence } = f;
+    assert.ok(f.legacy && evidence);
+    assert.equal(f.scope, saved.scope);
+    const prior = evidence.read(f.legacy.evidence_id).report;
+    assert.partialDeepStrictEqual(prior, { recordMatches: true, verified: saved.counts });
+    const sdk = await f.open('https'),
+      bridge = await f.open('stdio');
+    const direct = await f.open('https', 0, 'proof'),
+      old = await f.open('stdio', 0, 'proof');
+    const taskNames = [
+      'cancel_task',
+      'direct_task',
+      'examine_task',
+      'find_tasks',
+      'follow_up_task',
+      'read_thread',
+      'start_task',
+      'task_result',
+      'task_status',
+      'task_usage',
+      'wait_task',
+    ];
+    assert.deepEqual(sdk.names, taskNames);
+    assert.deepEqual(bridge.names, [...taskNames, 'recover_task'].sort());
+    for (const caller of [sdk, bridge, direct, old])
+      await assert.rejects(caller.raw('unknown_operation', {}), /not found/i);
+    const key = randomUUID();
+    const order = { client_request_id: key, packet: 'demo-01', mode: 'lookup', priority: 'normal' };
+    const request = { client_request_id: key, brief: 'Compare.' };
+    for (const proof of [direct, old]) {
+      assert.deepEqual(proof.names, proofTools);
+      assert.deepEqual(await proof.call('submit_job', saved.order), {
+        status: 'completed',
+        job_id: f.legacy.job_id,
+        evidence_id: f.legacy.evidence_id,
+        findings: saved.counts,
+      });
+      assert.deepEqual(await proof.call('submit_job', { ...saved.order, priority: 'normal' }), {
+        status: 'conflict',
+      });
+      for (const extra of [{ brief: 'Compare.' }, { model: 'other' }, { priority: 'invalid' }])
+        assert.equal((await proof.raw('submit_job', { ...order, ...extra })).isError, true);
+      await assert.rejects(proof.raw('task_usage', { job_id: f.legacy.job_id }), /not found/i);
+    }
+    for (const task of [sdk, bridge]) {
+      assert.deepEqual(await task.call('task_result', { job_id: f.legacy.job_id }), {
+        status: 'not_found',
+      });
+      assert.equal(
+        (await task.raw('task_usage', { job_id: f.legacy.job_id, scope: saved.scope })).isError,
+        true,
+      );
+      await assert.rejects(task.raw('get_job', { job_id: f.legacy.job_id }), /not found/i);
+    }
+    assert.deepEqual(proofLaunches, []);
+    // Lose both receipts after the service handled them. The same key on the
+    // two routes must recover two distinct jobs, each with a single launch.
+    direct.dropNext();
+    await assert.rejects(direct.call('submit_job', order), /Lost submission response/);
+    sdk.dropNext();
+    await assert.rejects(sdk.call('start_task', request), /Lost submission response/);
+    const accepted = evidence.recent();
+    assert.equal(accepted.length, 3);
+    await direct.close();
+    await sdk.close();
+    const proof = await f.open('https', 0, 'proof'),
+      tasks = await f.open('https');
+    const checked = await old.call('submit_job', order);
+    const task = await tasks.call('task_status', { request });
+    assert.ok(typeof checked.job_id === 'string' && typeof task.job_id === 'string');
+    assert.equal(task.job_id, accepted[0]!.id);
+    assert.equal(checked.job_id, accepted[1]!.id);
+    assert.equal(checked.evidence_id, accepted[1]!.evidence_id);
+    assert.notEqual(checked.job_id, task.job_id);
+    const proofId = { job_id: checked.job_id },
+      taskId = { job_id: task.job_id };
+    assert.partialDeepStrictEqual(checked, {
+      status: 'completed',
+      findings: { missing_basis: 1, revision_conflicts: 2 },
+    });
+    assert.deepEqual(await proof.call('get_job', proofId), checked);
+    assert.deepEqual(await proof.call('submit_job', { ...order, priority: 'urgent' }), {
+      status: 'conflict',
+    });
+    assert.deepEqual(await tasks.call('start_task', request), task);
+    assert.deepEqual(await bridge.call('task_status', taskId), task);
+    assert.equal((await bridge.call('task_result', taskId)).answer, 'Saved answer 1');
+    const usage = await tasks.call('task_usage', taskId);
+    assert.deepEqual(await bridge.call('task_usage', taskId), usage);
+    const positions = f.ledger
+      .taskHistory(f.scope, task.job_id)
+      .filter((e) => e.kind === 'measurement')
+      .map((e) => e.sequence);
+    assert.deepEqual(usage.attempts, expected(1, positions));
+    const denied = { status: 'not_found' };
+    for (const caller of [proof, old]) {
+      for (const name of ['get_job', 'cancel_job'])
+        assert.deepEqual(await caller.call(name, taskId), denied);
+    }
+    for (const caller of [tasks, bridge]) {
+      for (const name of ['task_result', 'task_usage', 'cancel_task'])
+        assert.deepEqual(await caller.call(name, proofId), denied);
+    }
+    for (const [mode, who] of [
+      ['https', 1],
+      ['stdio', 2],
+    ] as const) {
+      const other = await f.open(mode, who, 'proof');
+      const foreign = await f.open(mode, who);
+      for (const name of ['get_job', 'cancel_job'])
+        assert.deepEqual(await other.call(name, proofId), denied);
+      for (const name of ['task_result', 'task_usage', 'cancel_task'])
+        assert.deepEqual(await foreign.call(name, taskId), denied);
+      assert.deepEqual((await foreign.call('find_tasks', {})).tasks, []);
+    }
+    // Keep a proof question open while the project bridge recovers a queued
+    // submission after restart. Neither route may withdraw the other's work.
+    const reviewKey = randomUUID();
+    const review = await old.call('submit_job', {
+      ...order,
+      mode: 'review',
+      client_request_id: reviewKey,
+    });
+    const reviewId = { job_id: review.job_id };
+    assert.equal((await proof.call('get_job', reviewId)).question, 'select_records');
+    const queued = await bridge.call('start_task', { brief: 'Later.', queue: true });
+    assert.equal(queued.status, 'queued');
+    const pending = { job_id: queued.job_id };
+    await bridge.close();
+    const again = await f.open('stdio');
+    assert.deepEqual(await again.call('recover_task', {}), queued);
+    assert.deepEqual(await again.call('cancel_task', reviewId), denied);
+    assert.deepEqual(await old.call('cancel_job', pending), denied);
+    assert.equal((await tasks.call('task_status', pending)).status, 'queued');
+    assert.equal((await again.call('cancel_task', pending)).status, 'cancelled');
+    const next = { ...reviewId, action: 'simulate_apply', client_request_id: randomUUID() };
+    const child = await proof.call('follow_up', next);
+    assert.equal(child.status, 'queued');
+    assert.deepEqual(await old.call('follow_up', next), child);
+    assert.deepEqual(await old.call('follow_up', { ...next, priority: 'normal' }), {
+      status: 'conflict',
+    });
+    assert.equal((await old.call('cancel_job', { job_id: child.job_id })).effect, 'not_started');
+    assert.equal((await old.call('steer_job', { ...reviewId, focus: 'basis' })).steering, 'requested');
+    assert.equal(
+      (await proof.call('answer_job', { ...reviewId, selection: 'exclude_r4' })).selection,
+      'exclude_r4',
+    );
+    assert.deepEqual((await old.call('get_job', reviewId)).findings, { missing_basis: 1 });
+    for (const [client_request_id, status] of [
+      ['bad-answer', 'verification_failed'],
+      ['bad-worker', 'unknown'],
+    ]) {
+      const receipt = await proof.call('submit_job', { ...order, client_request_id });
+      const failed = await old.call('get_job', { job_id: receipt.job_id });
+      assert.equal(failed.status, status);
+      assert.deepEqual(await proof.call('submit_job', { ...order, client_request_id }), failed);
+    }
+    assert.deepEqual(proofLaunches, [key, reviewKey, 'bad-answer', 'bad-worker']);
+    assert.deepEqual(f.launches, [task.job_id]);
+    assert.deepEqual(evidence.read(f.legacy.job_id).report, prior);
   },
 );
