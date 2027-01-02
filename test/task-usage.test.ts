@@ -356,6 +356,30 @@ test('withdrawal can leave a send pending until the separate worker exit', (t) =
   assert.equal(read().attempts[0]?.gap, 'missing_result');
 });
 
+test('a lost request leaves its result ID unavailable for reuse within the launch', (t) => {
+  const { append, db, id, read, finish } = fixture(t);
+  const requestId = '12345678-1234-4123-8123-abcdefabcdef';
+  append(request);
+  append({ phase: 'response', attempt: 1, requestId }, 'attempt');
+  append({ ...result, requestId });
+  append({ ...request, attempt: 2 });
+  append({ ...result, attempt: 2, requestId: requestId.toUpperCase() });
+  append({ ...request, attempt: 3 });
+  append({ ...result, attempt: 3, requestId: randomUUID() });
+  finish();
+  const before = read();
+  assert.equal(before.attempts[1]?.gap, 'unmatched');
+  assert.equal(db.prepare('DELETE FROM task_events WHERE job=? AND sequence=1').run(id).changes, 1);
+  const after = read();
+  assert.equal(after.history, 'missing');
+  assert.partialDeepStrictEqual(after.attempts[0], {
+    gap: 'missing_request',
+    request_id: null,
+    total_input: null,
+  });
+  assert.deepEqual(after.attempts.slice(1), before.attempts.slice(1));
+});
+
 test('a lost first result cannot transfer its receipt to another successful attempt', (t) => {
   const { append, read, finish } = fixture(t);
   append(request);

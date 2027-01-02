@@ -29,7 +29,7 @@ type Attempt = {
 function display(row: Attempt, canStream: boolean, seen: Set<string>) {
   const { sequence, invocation, attempt, started_ms, result_sequence } = row;
   const response = row.gap ? undefined : row.result;
-  // A retained receipt still identifies an earlier send if its result was lost.
+  // A surviving receipt or result can rule out reuse even if its counterpart was lost.
   const id = response?.requestId?.toLowerCase() ?? (row.gap === 'inconsistent' ? null : row.receipt);
   const repeated = id && seen.has(id) && response?.status === 200;
   if (id) seen.add(id);
@@ -160,6 +160,7 @@ export function taskUsage(ledger: Ledger, scope: string, job_id: string) {
         row.result_sequence = sequence;
         row.gap = 'missing_request';
         if (data.phase === 'gap') gaps.push({ sequence, gap: data.gap });
+        else row.receipt = data.requestId?.toLowerCase();
       } else {
         row.started_ms = data.started_ms;
         if (attempt <= lastAttempt || invocation < lastInvocation) row.gap = 'inconsistent';
