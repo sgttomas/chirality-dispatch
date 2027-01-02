@@ -266,10 +266,9 @@ async function supervise(
     signal.removeEventListener('abort', stop);
     if (groupAlive(pid)) terminate(pid);
     await checking;
-    if (broken || child.exitCode !== 0 || !outcome) {
-      outcome = { failure: 'unconfirmed' };
-      events?.interrupted();
-    }
+    if (broken || child.exitCode !== 0 || !outcome) outcome = { failure: 'unconfirmed' };
+    // Even a worker that reports its own failure can leave a measurement open.
+    events?.interrupted();
     if (events) event('worker_exit', outcome);
     const ids = groupAlive(pid) ? undefined : receipts(dir);
     const cleanup = await drain(input, pid, {

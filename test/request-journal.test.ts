@@ -24,12 +24,20 @@ const hit = {
 };
 const zero = { prompt_tokens: 260, prompt_tokens_details: { cached_tokens: 0 }, completion_tokens: 3 };
 const partial = { prompt_tokens: 310, completion_tokens: 9 };
-const reports = [[hit], [zero], [partial], [hit, { ...hit, prompt_tokens: 201 }], [hit]];
+const small = { prompt_tokens: 100, cached_tokens: 150, completion_tokens: 17 };
+const larger = { ...small, prompt_tokens: 120 };
 
-test(
-  'stock Pi journals each HTTP request across a tool turn and resume',
-  { timeout: 65000 },
-  async (t) => {
+const mismatch = { prompt_tokens: 150, total_tokens: 160, cached_tokens: 50, completion_tokens: 15 };
+
+for (const [conflict, cached, preceding] of [
+  [[hit, { ...hit, prompt_tokens: 201 }], 150, [partial]],
+  [[small, larger], null, [mismatch, { completion_tokens: 16 }]],
+  [[larger, small], null, [{ prompt_tokens: 151 }, mismatch]],
+] as const) {
+  const prompts = conflict.map((usage) => usage.prompt_tokens).join(' then ');
+  const name = `stock Pi journals each request across a tool turn and resume with prompts ${prompts}`;
+  test(name, { timeout: 65000 }, async (t) => {
+    const reports = [[hit], [zero], preceding, conflict, [hit]];
     const root = mkdtempSync(join(tmpdir(), 'dispatch-observations-'));
     const workspace = join(root, 'work');
     mkdirSync(workspace);
@@ -175,8 +183,8 @@ test(
     const expected = [
       [200, 150, 50, 17, undefined],
       [260, 0, 260, 3, undefined],
-      [310, null, null, 9, 'incomplete'],
-      [null, 150, null, 17, 'incomplete'],
+      preceding.length === 1 ? [310, null, null, 9, 'incomplete'] : [null, 50, null, null, 'incomplete'],
+      [null, cached, null, 17, 'incomplete'],
       [null, null, null, null, 'unmatched'],
     ];
     for (const [i, { prompt, requestId }] of requests.entries()) {
@@ -238,5 +246,5 @@ test(
         [2, 8, { name: 'read', operation: 'read_C', args: { path: 'C' } }],
       ],
     );
-  },
-);
+  });
+}

@@ -85,9 +85,15 @@ export function measurements(model: string, emit: (entry: Measurement) => void) 
         (!complete ? 'interrupted' : Object.values(usage).includes(null) ? 'incomplete' : undefined),
     });
   }
+  function end(complete: boolean) {
+    if (!invocation) return;
+    if (!current) emit({ phase: 'gap', model, invocation, gap: 'missing_request' });
+    else finish(complete);
+    invocation = 0;
+  }
   return {
     begin(index: number) {
-      finish(false);
+      end(false);
       invocation = index;
     },
     request(at: number | null) {
@@ -109,11 +115,6 @@ export function measurements(model: string, emit: (entry: Measurement) => void) 
       current.unmatched ||= !matched || current.status !== 200;
       current.stream.frame(raw, at);
     },
-    end(complete: boolean) {
-      if (!invocation) return;
-      if (!current) emit({ phase: 'gap', model, invocation, gap: 'missing_request' });
-      else finish(complete);
-      invocation = 0;
-    },
+    end,
   };
 }

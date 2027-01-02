@@ -42,10 +42,60 @@ function generated(delta: unknown) {
 
 // Terminal reports are snapshots. Undefined is unseen, null is permanently inconsistent.
 type Reading = number | null | undefined;
-function read(previous: Reading, value: unknown): Reading {
-  if (value == null) return previous;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return null;
+function count(value: unknown): Reading {
+  if (value == null) return undefined;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function read(previous: Reading, value: Reading): Reading {
+  if (value === undefined) return previous;
   return previous === undefined || previous === value ? value : null;
+}
+
+// Check one component of prompt + completion = total. A difference constrains
+// an observed count, but never supplies one. Keep complete pairs together.
+function component() {
+  let observed: Reading, expected: Reading, totals: Reading, others: Reading;
+  let split = false;
+  let minTotal = Infinity,
+    maxOther = 0;
+  let unpairedTotal = Infinity,
+    unpairedOther = 0;
+  let limit = Infinity;
+
+  function observe(value: Reading, other: Reading, total: Reading, minimumOther = 0) {
+    if (other != null && other < minimumOther) other = null;
+    observed = read(observed, value);
+    totals = read(totals, total);
+    others = read(others, other ?? undefined);
+    minTotal = Math.min(minTotal, total ?? Infinity);
+    maxOther = Math.max(maxOther, other ?? 0);
+    limit = Math.min(limit, value ?? Infinity, (total ?? Infinity) - minimumOther);
+    if (total === null) observed = null;
+    if (total != null && other != null) {
+      expected = read(expected, total - other);
+      limit = Math.min(limit, total - other);
+    } else if (total != null || other != null) {
+      split = true;
+      unpairedTotal = Math.min(unpairedTotal, total ?? Infinity);
+      unpairedOther = Math.max(unpairedOther, other ?? 0);
+    }
+  }
+
+  function result() {
+    if (observed == null || observed > limit) return null;
+    if (expected !== undefined && observed !== expected) return null;
+    // A partial report must agree with every possible counterpart.
+    if (split && totals !== undefined && others !== undefined) {
+      if (totals === null || others === null || observed !== totals - others) return null;
+    }
+    return observed;
+  }
+
+  function upperBound() {
+    return Math.min(limit, unpairedTotal - maxOther, minTotal - unpairedOther);
+  }
+  return { observe, result, upperBound };
 }
 
 export function streamUsage(model: string, started: number | null) {
@@ -53,19 +103,25 @@ export function streamUsage(model: string, started: number | null) {
   let reason: string | null | undefined;
   let mismatch = false;
   let first: number | null | undefined;
-  let prompt: Reading, cached: Reading, writes: Reading, output: Reading, total: Reading;
+  const prompt = component(),
+    output = component();
+  let cached: Reading, writes: Reading;
 
   function observe(usage: unknown) {
     if (!record(usage)) return;
-    prompt = read(prompt, usage.prompt_tokens);
-    output = read(output, usage.completion_tokens);
-    total = read(total, usage.total_tokens);
+    const input = count(usage.prompt_tokens);
+    const produced = count(usage.completion_tokens);
+    const combined = count(usage.total_tokens);
+    // Generation proves a lower bound even when its timestamp or exact count is absent.
+    prompt.observe(input, produced, combined, first === undefined ? 0 : 1);
+    output.observe(produced, input, combined);
+
     const details = usage.prompt_tokens_details;
     if (record(details)) {
-      cached = read(cached, details.cached_tokens);
-      writes = read(writes, details.cache_write_tokens);
+      cached = read(cached, count(details.cached_tokens));
+      writes = read(writes, count(details.cache_write_tokens));
     }
-    cached = read(read(cached, usage.prompt_cache_hit_tokens), usage.cached_tokens);
+    cached = read(read(cached, count(usage.prompt_cache_hit_tokens)), count(usage.cached_tokens));
   }
 
   function frame(raw: unknown, at: number | null) {
@@ -116,23 +172,12 @@ export function streamUsage(model: string, started: number | null) {
     if (mismatch) return unavailable;
     const first_token_ms = first ?? null;
     if (!complete || !reason) return { ...unavailable, first_token_ms };
-    let input = prompt ?? null,
-      hit = cached ?? null,
-      produced = output ?? null;
+    const input = prompt.result();
+    let produced = output.result();
     if (first !== undefined && produced === 0) produced = null;
-    // Combined usage bounds partial reports but cannot supply an omitted count.
-    const limit = total == null ? Infinity : total - (produced ?? 0);
-    if (
-      total === null ||
-      limit < 0 ||
-      (input !== null && input > limit) ||
-      (total !== undefined && input !== null && produced !== null && input !== limit)
-    ) {
-      input = produced = null;
-    }
     // A cache write is a subset of fresh input, already included in prompt_tokens.
-    if (hit !== null && (writes === null || hit + (writes ?? 0) > Math.min(prompt ?? Infinity, limit)))
-      hit = null;
+    let hit = cached ?? null;
+    if (hit !== null && (writes === null || hit + (writes ?? 0) > prompt.upperBound())) hit = null;
     return {
       total_input: input,
       cached_input: hit,

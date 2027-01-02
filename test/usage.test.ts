@@ -98,6 +98,184 @@ test('terminal usage snapshots agree per field, including Pi choice and cache al
   assert.deepEqual(stream.finish(true), { ...expected, cached_input: null, fresh_input: null });
 });
 
+function terminalReports(reports: readonly object[], together = false) {
+  const stream = streamUsage('demo', 10);
+  stream.frame(delta({ content: 'x' }), 15);
+  const [first, second, ...rest] = reports;
+  stream.frame(
+    { ...chunk, choices: [{ ...stop, usage: first }], usage: together ? second : undefined },
+    20,
+  );
+  for (const usage of together ? rest : [second, ...rest]) {
+    stream.frame({ ...chunk, choices: [], usage }, 21);
+  }
+  return stream.finish(true);
+}
+
+const hit = { cached_tokens: 150 };
+const writing = { prompt_tokens_details: { cached_tokens: 95, cache_write_tokens: 30 } };
+for (const [name, a, b, retained] of [
+  ['prompt', { ...hit, prompt_tokens: 100 }, { ...hit, prompt_tokens: 120 }, {}],
+  ['writes', { ...writing, prompt_tokens: 100 }, { ...writing, prompt_tokens: 120 }, {}],
+  ['combined total', { ...hit, total_tokens: 100 }, { ...hit, total_tokens: 120 }, {}],
+  [
+    'output',
+    { ...hit, total_tokens: 160, completion_tokens: 15 },
+    { ...hit, total_tokens: 160, completion_tokens: 16 },
+    {},
+  ],
+  ['one impossible report', { ...hit, prompt_tokens: 100 }, { ...hit, prompt_tokens: 200 }, {}],
+  ['zero bound', { prompt_tokens: 0 }, { prompt_tokens: 1, cached_tokens: 1 }, {}],
+  [
+    'split fields',
+    { total_tokens: 160, cached_tokens: 150 },
+    { total_tokens: 180, completion_tokens: 11 },
+    { output: 11 },
+  ],
+  [
+    'paired totals',
+    { ...hit, total_tokens: 160, completion_tokens: 10 },
+    { ...hit, total_tokens: 170, completion_tokens: 20 },
+    { cached_input: 150 },
+  ],
+  ['split output', { ...hit, total_tokens: 160, completion_tokens: 10 }, { completion_tokens: 11 }, {}],
+  ['invalid prompt', { ...hit, prompt_tokens: 120 }, { ...hit, prompt_tokens: -1 }, {}],
+  ['measured zero', { prompt_tokens: 0 }, { prompt_tokens: 1, cached_tokens: 0 }, { cached_input: 0 }],
+  [
+    'supported cache',
+    { ...hit, prompt_tokens: 150 },
+    { ...hit, prompt_tokens: 160 },
+    { cached_input: 150 },
+  ],
+] as const) {
+  test(`conflicting snapshots retain cache bounds in either order for ${name}`, () => {
+    for (const pair of [
+      [a, b],
+      [b, a],
+    ]) {
+      assert.deepEqual(terminalReports(pair), { ...unavailable, first_token_ms: 5, ...retained });
+    }
+  });
+}
+
+const cacheOnly = { ...unavailable, cached_input: 50, first_token_ms: 5 };
+for (const total_tokens of [160, 170]) {
+  const report = {
+    prompt_tokens: 150,
+    total_tokens,
+    completion_tokens: 15,
+    prompt_cache_hit_tokens: 50,
+  };
+  for (const change of [{ completion_tokens: 16 }, { prompt_tokens: 151 }]) {
+    test(`conflicting ${Object.keys(change)[0]} cannot undo a sum mismatch against ${total_tokens}`, () => {
+      for (const other of [change, { ...report, ...change }]) {
+        for (const pair of [
+          [report, other],
+          [other, report],
+        ]) {
+          assert.deepEqual(terminalReports(pair), cacheOnly);
+          assert.deepEqual(terminalReports(pair, true), cacheOnly);
+        }
+      }
+      const split = [
+        { total_tokens },
+        { prompt_tokens: 150, cached_tokens: 50 },
+        { completion_tokens: 15 },
+        change,
+      ];
+      assert.deepEqual(terminalReports(split), cacheOnly);
+      assert.deepEqual(terminalReports(split.reverse()), cacheOnly);
+    });
+  }
+}
+
+test('compatible pairs preserve only independently measured counts across changing totals', () => {
+  const first = {
+    prompt_tokens: 150,
+    total_tokens: 160,
+    completion_tokens: 10,
+    prompt_tokens_details: { cached_tokens: 50 },
+  };
+  for (const [last, kept] of [
+    [
+      { ...first, total_tokens: 170, completion_tokens: 20 },
+      { total_input: 150, fresh_input: 100 },
+    ],
+    [{ ...first, total_tokens: 170, prompt_tokens: 160 }, { output: 10 }],
+  ] as const) {
+    for (const pair of [
+      [first, last],
+      [last, first],
+    ]) {
+      assert.deepEqual(terminalReports(pair), { ...cacheOnly, ...kept });
+    }
+  }
+  assert.deepEqual(terminalReports([{ total_tokens: 160 }, { prompt_tokens: 150, cached_tokens: 50 }]), {
+    ...cacheOnly,
+    total_input: 150,
+    fresh_input: 100,
+  });
+  assert.deepEqual(
+    terminalReports([{ total_tokens: 160 }, { completion_tokens: 10, cached_tokens: 50 }]),
+    {
+      ...cacheOnly,
+      output: 10,
+    },
+  );
+  assert.deepEqual(
+    terminalReports([
+      { total_tokens: 10, completion_tokens: 10 },
+      { prompt_tokens: 0, cached_tokens: 0 },
+    ]),
+    {
+      total_input: 0,
+      cached_input: 0,
+      fresh_input: 0,
+      output: 10,
+      first_token_ms: 5,
+    },
+  );
+});
+
+test('generation bounds usage even without a timestamp or an exact output count', () => {
+  const full = { prompt_tokens: 200, total_tokens: 200, cached_tokens: 200 };
+  for (const at of [null, 15]) {
+    for (const completion_tokens of [undefined, 0, -1]) {
+      const usage = { ...full, completion_tokens };
+      const stream = streamUsage('demo', 10);
+      stream.frame(delta({ content: 'X' }), at);
+      stream.frame({ ...chunk, choices: [stop], usage }, 20);
+      assert.deepEqual(stream.finish(true), { ...unavailable, first_token_ms: at === null ? null : 5 });
+    }
+  }
+  for (const completion_tokens of [undefined, 0, 1]) {
+    const usage = { ...full, total_tokens: 201, completion_tokens };
+    assert.deepEqual(terminalReports([usage]), {
+      total_input: 200,
+      cached_input: 200,
+      fresh_input: 0,
+      output: completion_tokens === 1 ? 1 : null,
+      first_token_ms: 5,
+    });
+  }
+  assert.deepEqual(terminalReports([full, { completion_tokens: 0 }, { completion_tokens: 1 }]), {
+    ...unavailable,
+    first_token_ms: 5,
+  });
+  assert.deepEqual(measure({ ...full, completion_tokens: 0 }), {
+    total_input: 200,
+    cached_input: 200,
+    fresh_input: 0,
+    output: 0,
+    first_token_ms: null,
+  });
+  assert.deepEqual(measure({ ...counts, prompt_tokens_details: { cache_write_tokens: 201 } }), {
+    ...expected,
+    cached_input: null,
+    fresh_input: null,
+  });
+});
+
 test('missing finish, usage and interrupted streams preserve only observed generation time', () => {
   const stream = streamUsage('demo', 10);
   stream.frame({ ...delta({ content: 'x' }), usage: counts }, 14);

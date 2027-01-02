@@ -7,7 +7,7 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
   let starts = 0;
   let replies = 0;
   let requests = 0;
-  let open = false;
+  let state: 'closed' | 'waiting' | 'open' | 'result' = 'closed';
   let valid = true;
   const responses: string[] = [];
   // Header receipts can identify work still streaming. Release also needs
@@ -45,29 +45,45 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
           throw Error('Unexpected worker session');
         verified = true;
       } else if (!verified && e.kind !== 'error') throw Error('Unverified worker');
-      if (e.kind === 'message' && e.data.role === 'assistant') replies++;
+      if (e.kind === 'message' && e.data.role === 'assistant') {
+        replies++;
+        if (state === 'result') state = 'closed';
+      }
       if (e.kind === 'measurement') {
         const data = measurement.parse(e.data);
         if (e.origin !== 'provider' || data.model !== input.model || data.invocation !== starts)
           throw Error('Unattributed measurement');
         if (data.phase === 'request') {
-          if (open || data.attempt !== requests + 1) throw Error('Out of order request');
+          if ((state !== 'waiting' && state !== 'result') || data.attempt !== requests + 1)
+            throw Error('Out of order request');
           requests++;
-          open = true;
+          state = 'open';
           // A retry missed by the payload hook rules out scoped release.
           // Neither counts nor timing can provide a missing receipt.
           if (requests !== starts) valid = false;
         } else if (data.phase === 'result') {
-          if (!open || data.attempt !== requests) throw Error('Unpaired request result');
+          if (state !== 'open' || data.attempt !== requests) throw Error('Unpaired request result');
           if (data.status === 200 && (data.requestId ?? '') !== responses.at(-1))
             throw Error('Mismatched request receipt');
-          open = false;
+          state = 'result';
+        } else {
+          if (data.gap === 'missing_request') {
+            if (state !== 'waiting') throw Error('Unexpected missing request');
+          } else if (state !== 'open' || data.attempt !== requests) {
+            throw Error('Unexpected missing result');
+          }
+          state = 'closed';
         }
       }
       if (e.kind === 'attempt') {
+        if (e.origin !== 'provider') throw Error('Unattributed attempt');
         if (e.data.phase === 'start') {
-          valid &&= responses.length === starts && e.data.attempt === starts + 1;
+          if (e.data.attempt !== starts + 1) throw Error('Out of order invocation');
+          if (state === 'open' || (state === 'waiting' && replies < starts))
+            throw Error('Unfinished invocation');
+          valid &&= responses.length === starts;
           starts++;
+          state = 'waiting';
         } else {
           valid &&= e.data.attempt === starts && responses.length === starts - 1;
           responses.push(e.data.requestId?.toLowerCase() ?? '');
@@ -77,8 +93,12 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
       forward(e);
     },
     interrupted() {
-      if (!open) return;
-      open = false;
+      if (state !== 'waiting' && state !== 'open') return;
+      const gap =
+        state === 'waiting'
+          ? { gap: 'missing_request' as const }
+          : { gap: 'missing_result' as const, attempt: requests };
+      state = 'closed';
       const { job, thread, turn, launch, model } = input;
       forward({
         job,
@@ -88,7 +108,7 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
         sequence: ++sequence,
         origin: 'provider',
         kind: 'measurement',
-        data: { phase: 'gap', gap: 'missing_result', model, invocation: starts, attempt: requests },
+        data: { phase: 'gap', model, invocation: starts, ...gap },
       });
     },
     matching,

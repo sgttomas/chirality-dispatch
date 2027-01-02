@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect, inspectMemory, receipts } from '../src/activity.ts';
 import { systemPressure } from '../src/inference/pressure.ts';
-import type { TaskLaunch } from '../src/pi/protocol.ts';
+import type { Observation, TaskLaunch } from '../src/pi/protocol.ts';
 import { taskEvents } from '../src/supervision/events.ts';
 import { drain } from '../src/supervision/drain.ts';
 import { taskExecutor, type LocalModel, type TaskEvent } from '../src/worker.ts';
@@ -247,6 +247,110 @@ function assignment(local: LocalModel, workspace: string): TaskLaunch {
     },
   };
 }
+
+test('gaps close only their own pending request or invocation, exactly once', (t) => {
+  const model = 'assigned';
+  const task = assignment({ model, baseUrl: 'http://127.0.0.1:80/v1', apiKey: 'fixture' }, scratch(t));
+  const { thread, launch, job, turn } = task;
+  const identity = { thread, launch, job, turn };
+  const start: Observation = {
+    origin: 'provider',
+    kind: 'attempt',
+    data: { phase: 'start', attempt: 1 },
+  };
+  const fields = { model, invocation: 1 };
+  const request: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: { ...fields, phase: 'request', attempt: 1, started_ms: 0 },
+  };
+  const missing: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: { ...fields, phase: 'gap', gap: 'missing_request' },
+  };
+  const lost: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: { ...fields, phase: 'gap', gap: 'missing_result', attempt: 1 },
+  };
+  const result: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: {
+      ...fields,
+      phase: 'result',
+      attempt: 1,
+      status: null,
+      gap: 'missing_headers',
+      total_input: null,
+      cached_input: null,
+      fresh_input: null,
+      output: null,
+      first_token_ms: null,
+    },
+  };
+  function replay(...entries: Observation[]) {
+    const events: TaskEvent[] = [];
+    const relay = taskEvents(task, (e) => events.push(e));
+    const accept = (e: Observation) => relay.accept({ ...identity, sequence: events.length + 1, ...e });
+    accept({
+      kind: 'session',
+      origin: 'pi',
+      data: {
+        session: thread,
+        model,
+        effort: 'low',
+        provider: 'local',
+        agentRetry: false,
+        providerRetries: 0,
+        compaction: false,
+        contextWindow: 8192,
+        maxTokens: 2048,
+      },
+    });
+    entries.forEach(accept);
+    return { events, accept, relay };
+  }
+  for (const [prefix, expected] of [
+    [[start], missing],
+    [[start, request], lost],
+  ] as const) {
+    const { events, relay } = replay(...prefix);
+    relay.interrupted();
+    relay.interrupted();
+    assert.equal(events.length, prefix.length + 2);
+    assert.deepEqual(events.at(-1), { ...identity, sequence: events.length, ...expected });
+    assert.equal(relay.attributed([]), false);
+  }
+  for (const prefix of [[], [start, missing], [start, request, lost], [start, request, result]]) {
+    const { events, accept, relay } = replay(...prefix);
+    for (const gap of [missing, lost]) assert.throws(() => accept(gap));
+    relay.interrupted();
+    assert.equal(events.length, prefix.length + 1);
+  }
+  assert.throws(() => replay(start, lost));
+  assert.throws(() => replay(start, request, missing));
+  assert.throws(() => replay(start, missing, request));
+  assert.throws(() => replay(start, request, lost, result));
+  assert.throws(() => replay(start, request, { ...lost, data: { ...lost.data, attempt: 99 } }));
+  assert.throws(() => replay(start, { ...missing, data: { ...missing.data, invocation: 2 } }));
+  const second = { ...start, data: { ...start.data, attempt: 2 } };
+  assert.throws(() => replay(second, missing));
+  assert.throws(() => replay(start, second));
+  assert.throws(() => replay(start, request, second));
+  const retry = { ...request, data: { ...request.data, attempt: 2 } };
+  assert.throws(() => replay(start, request, result, retry, lost));
+  const retried = replay(start, request, result, retry);
+  retried.relay.interrupted();
+  assert.deepEqual(retried.events.at(-1)?.data, { ...lost.data, attempt: 2 });
+  const failed = replay(start, { kind: 'error', origin: 'pi', data: { reason: 'worker_error' } });
+  failed.relay.interrupted();
+  assert.deepEqual(failed.events.at(-1)?.data, missing.data);
+  const { relay, events } = replay(start, request, result, second);
+  relay.interrupted();
+  assert.deepEqual(events.at(-1)?.data, { ...missing.data, invocation: 2 });
+});
 
 function stream(res: ServerResponse, id: string, tool: boolean) {
   const delta = tool

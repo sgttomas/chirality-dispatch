@@ -42,7 +42,7 @@ export default function taskTools(pi: ExtensionAPI) {
     if (settings.drainErrors().length) throw Error('Invalid settings');
     // Pi's payload hook precedes retry. Observe the HTTP client creating
     // each request in this isolated process, including headerless ones.
-    if (ctx.model) endpoint = ctx.model.baseUrl + '/chat/completions';
+    if (ctx.model) endpoint = new URL(ctx.model.baseUrl + '/chat/completions').href;
     requests.subscribe(created);
     const tools = pi.getActiveTools();
     const definitions = pi.getAllTools();
@@ -90,8 +90,9 @@ export default function taskTools(pi: ExtensionAPI) {
   let attempt = 0;
   pi.on('before_provider_request', () => {
     requestStarted();
-    pi.appendEntry('dispatch-attempt', { attempt: ++attempt, phase: 'start' });
-    usage.begin(attempt);
+    // Close any abandoned invocation before advancing the supervisor's ordinal.
+    usage.begin(++attempt);
+    pi.appendEntry('dispatch-attempt', { attempt, phase: 'start' });
   });
   pi.on('after_provider_response', (e) => {
     const requestId =
