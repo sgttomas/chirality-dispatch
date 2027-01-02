@@ -1,6 +1,7 @@
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
 import { directionChannel } from './directions.ts';
+import { compactIfNeeded } from './compaction.ts';
 import { checkMaterials } from '../brief/materials.ts';
 import { workerPrompt } from './materials.ts';
 import { predecessor, snapshot } from './resume.ts';
@@ -172,13 +173,26 @@ export async function execute(
   });
   try {
     await client.start();
-    emit(await verify(client, config));
+    const session = await verify(client, config);
+    emit(session);
     if (!controls.verified() || signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
     const { text, missingTools } = workerPrompt(brief);
     for (const tool of missingTools)
       emit({ origin: 'pi', kind: 'error', data: { reason: 'unavailable_tool', tool } });
-    // The session can disappear even while reporting the verified launch.
-    if (config.resume) predecessor(config);
+    if (config.resume) {
+      const { contextWindow, maxTokens } = session.data;
+      await compactIfNeeded(
+        client,
+        predecessor(config).entries,
+        text,
+        contextWindow - maxTokens,
+        signal,
+        (event) => emit(observe(event)!),
+      );
+      if (signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
+      // Reporting launch or compaction can race removal of the bound session.
+      predecessor(config);
+    }
     prompting = true;
     if ((await client.prompt(text)) !== 'started') throw Error('Prompt not started');
     controls.started();

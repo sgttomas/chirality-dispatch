@@ -127,7 +127,24 @@ async function supervise(
     let outcome: TaskOutcome | undefined;
     let proofVerified = false;
     let modelTurns = 0;
-    const events = 'brief' in input ? taskEvents(input, (detail) => event('event', detail)) : undefined;
+    let observed: number | null | undefined;
+    function progress(observed_requests: number | null, at = Date.now()) {
+      if (!('brief' in input) || (observed === null && observed_requests === null)) return;
+      const { job, thread, turn, launch, model } = input;
+      try {
+        event('progress', { job, thread, turn, launch, model, at, observed_requests });
+        observed = observed_requests;
+      } catch {
+        // A failed observation must not interrupt the supervised worker.
+      }
+    }
+    const events =
+      'brief' in input
+        ? taskEvents(input, (detail) => {
+            event('event', detail);
+            if (detail.kind === 'attempt' && detail.data.phase === 'start') progress(null);
+          })
+        : undefined;
     const respond = 'brief' in input && effects ? effectChannel(input, dir, signal, effects) : undefined;
     let broken = false;
     function fail() {
@@ -201,20 +218,49 @@ async function supervise(
     }
     const witnessed = new Set<string>();
     let checking: Promise<void> | undefined;
+    let sample = 0;
+    let refreshAfter = 0;
+    let refreshing = false;
+    async function observe(ids: string[], witness: boolean) {
+      const current = ++sample;
+      const at = Date.now();
+      const activity = await inspect(input);
+      if (witness && activity) {
+        for (const id of ids) if (activity.ids.has(id)) witnessed.add(id);
+      }
+      // A refresh can finish after exit or after a newer attempt. Check both
+      // receipt sources again in case a start arrived during inspection.
+      if (!events || current !== sample) return;
+      if (!activity || !events.matching(ids) || !events.matching(receipts(dir))) return progress(null);
+      let count = 0;
+      for (const id of ids) {
+        if (activity.ids.has(id)) count++;
+        else if (activity.allIds.has(id)) return progress(null);
+      }
+      progress(count, at);
+    }
     const monitor = setInterval(() => {
       if (checking) return;
       const ids = receipts(dir);
-      if (!ids?.length || witnessed.has(ids.at(-1)!)) return;
-      checking = inspect(input)
-        .then((activity) => {
-          if (!activity) return;
-          for (const id of ids) if (activity.ids.has(id)) witnessed.add(id);
-        })
-        .finally(() => {
-          checking = undefined;
+      if (!ids?.length) return progress(null);
+      if (witnessed.has(ids.at(-1)!)) {
+        // Refresh TASK status at most once a second. These samples never
+        // supply cancellation witnesses or block a new attempt or exit.
+        if (!events || signal.aborted || refreshing || performance.now() < refreshAfter) return;
+        refreshAfter = performance.now() + 1000;
+        refreshing = true;
+        void observe(ids, false).finally(() => {
+          refreshing = false;
         });
+        return;
+      }
+      refreshAfter = performance.now() + 1000;
+      checking = observe(ids, true).finally(() => {
+        checking = undefined;
+      });
     }, 50);
     await stopped;
+    sample++;
     clearInterval(monitor);
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);

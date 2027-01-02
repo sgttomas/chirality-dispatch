@@ -1,3 +1,4 @@
+import { waitForTask, type Wait, type Sample } from './jobs/wait.ts';
 import type { Priority } from './capacity/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Ledger, type View, type Outcome } from './ledger.ts';
@@ -24,6 +25,7 @@ type Active = {
   control: AbortController;
   task: boolean;
   expires: number;
+  sample?: Sample;
   questionUntil?: number;
   questionTimer?: NodeJS.Timeout;
   send?: (msg: Control) => void;
@@ -57,6 +59,18 @@ export class Dispatch {
     const unsent = this.ledger.recover(authorized, taskScopes);
     for (const { scope, id } of unsent) this.unsent.set(id, scope);
     this.resume(Date.now());
+  }
+  waitTask(scope: string, request: Wait, signal = new AbortController().signal) {
+    return waitForTask(
+      this.ledger,
+      scope,
+      request,
+      () => {
+        const active = this.active.get(request.job_id);
+        return active?.scope === scope ? active.sample : undefined;
+      },
+      signal,
+    );
   }
   followTask(scope: string, key: string, input: TaskInput, target: Target) {
     return this.submitTask(scope, key, input, target);
@@ -216,8 +230,27 @@ export class Dispatch {
         let workerSequence = 0;
         const event = (kind: string, detail?: unknown) => {
           if (task) {
-            if (kind === 'event') {
+            if (kind === 'progress') {
+              const observation = detail as
+                | (Sample & { job: string; thread: string; turn: number; launch: string; model: string })
+                | undefined;
+              a.sample = undefined;
+              if (
+                observation &&
+                observation.job === id &&
+                observation.thread === task.thread &&
+                observation.turn === task.turn &&
+                observation.launch === task.launch &&
+                observation.model === task.brief.model &&
+                Number.isSafeInteger(observation.at) &&
+                (observation.observed_requests === null ||
+                  (Number.isSafeInteger(observation.observed_requests) &&
+                    observation.observed_requests >= 0))
+              )
+                a.sample = { at: observation.at, observed_requests: observation.observed_requests };
+            } else if (kind === 'event') {
               const entry = detail as TaskEvent;
+              if (entry.kind === 'attempt' && entry.data.phase === 'start') a.sample = undefined;
               if (entry.job !== id || entry.sequence !== ++workerSequence)
                 throw Error('Out of order event');
               this.expireActive(a);

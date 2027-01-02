@@ -321,6 +321,10 @@ async function exercise(t: TestContext, scenario: (typeof cases)[number]) {
     assert.notEqual(ledger.taskResult(scope, job)?.complete, true);
     assert.equal(ledger.submitTask(scope, randomUUID(), input, policy).view.status, 'busy');
     assert.equal(await ledger.reconcile(job, checks), false);
+    // Even a refused retry at the writer would be a replay. Compare attempts
+    // and grant requests again after recovery, independently of applied writes.
+    assert.deepEqual(attempts, intended);
+    assert.deepEqual(requests, intended);
     compare(allowed, grants(), writes(), count);
     const unresolved = intended.at(-1)!;
     if (two) {

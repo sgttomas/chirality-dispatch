@@ -780,7 +780,9 @@ test('resume checks current settings and the bound source again before prompting
   for (const [reason, override] of [
     ['provider_retry_changed', { retry: { enabled: false, provider: { maxRetries: 2 } } }],
     ['agent_retry_changed', { retry: { enabled: true, provider: { maxRetries: 0 } } }],
-    ['compaction_changed', { compaction: { enabled: true } }],
+    ['compaction_changed', { compaction: { enabled: true, keepRecentTokens: 0 } }],
+    ['compaction_changed', { compaction: { enabled: false, keepRecentTokens: 1 } }],
+    ['compaction_changed', { compaction: { enabled: false, keepRecentTokens: 0, reserveTokens: 1 } }],
     ['session_missing', {}],
     ['session_mismatch', {}],
     ['workspace_changed', {}],
@@ -807,7 +809,10 @@ test('resume checks current settings and the bound source again before prompting
       assert.equal(latest.launch, next.launch);
       assert.equal(latest.providerRetries, reason === 'provider_retry_changed' ? 2 : 0);
       assert.equal(latest.agentRetry, reason === 'agent_retry_changed');
-      assert.equal((await client.getState()).autoCompactionEnabled, reason === 'compaction_changed');
+      assert.equal(
+        (await client.getState()).autoCompactionEnabled,
+        'compaction' in override && override.compaction.enabled,
+      );
       await assert.rejects(verify(client, next), { message: reason });
     } finally {
       await client.stop();

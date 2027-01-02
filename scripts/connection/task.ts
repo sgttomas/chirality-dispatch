@@ -9,6 +9,8 @@ import {
   attemptInput,
   followInput,
   taskJob,
+  waitRequest,
+  waitDescription,
   findRequest,
   threadRequest,
   directRequest,
@@ -49,8 +51,8 @@ async function remote(action: (client: Client) => Promise<Reply>) {
   }
 }
 
-async function call(client: Client, name: string, args: Reply) {
-  const result = await client.callTool({ name, arguments: args });
+async function call(client: Client, name: string, args: Reply, signal?: AbortSignal) {
+  const result = await client.callTool({ name, arguments: args }, { signal });
   if (result.isError) throw Error('No receipt');
   return z.looseObject({ status: z.string() }).parse(result.structuredContent);
 }
@@ -281,10 +283,7 @@ server.registerTool(
 for (const [name, description] of [
   ['examine_task', examineDescription],
   ['task_status', 'Read a small status and the selected worker settings.'],
-  [
-    'cancel_task',
-    'Request withdrawal. Check status until cleanup finishes or local review is required.',
-  ],
+  ['cancel_task', 'Request withdrawal. Use wait_task to observe cleanup or a request for local review.'],
 ] as const) {
   server.registerTool(
     name,
@@ -296,6 +295,12 @@ for (const [name, description] of [
     (input) => respond(() => remote((client) => call(client, name, input))),
   );
 }
+server.registerTool(
+  'wait_task',
+  { description: waitDescription, inputSchema: waitRequest, annotations: { readOnlyHint: true } },
+  (input, { mcpReq }) =>
+    respond(() => remote((client) => call(client, 'wait_task', input, mcpReq.signal))),
+);
 server.registerTool(
   'task_result',
   {

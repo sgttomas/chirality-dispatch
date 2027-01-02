@@ -210,6 +210,13 @@ and turn. MOD-13 exposes the scoped view. The
 non-prompting inspection of historical Pi sessions. The benchmark and
 project scripts are exercise consumers outside the product modules.
 
+The [waiting paths](PKG-04/DEL-04-03/deliverable.yaml) use MOD-06
+for scoped observation positions and state transitions and MOD-09
+for per-launch activity samples. The journal stores no observer state.
+Progress samples cannot authorize release. The
+[Pi adapter](PKG-05/DEL-05-01/deliverable.yaml) verifies the effective
+compaction settings and the loaded context before continuing.
+
 ### Contended Modules
 
 Each order serializes writers to that part. Counts include definers once.

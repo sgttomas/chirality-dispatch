@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { consistentEffects, releaseTarget, resolution, type ReleaseChecks } from './journal/release.ts';
+import { progress } from './journal/progress.ts';
 import { Admission } from './admission.ts';
 import type { Capacity, Priority } from './capacity/index.ts';
 import type { Inspect, Target } from './journal/continuation.ts';
@@ -81,6 +82,7 @@ export class Ledger {
   private admission: Admission;
   private tasks: Tasks;
   private effects: Effects;
+  private observers = new Map<string, Set<() => void>>();
   constructor(path: string, limit?: Capacity) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
@@ -123,7 +125,9 @@ export class Ledger {
     return this.tasks.binding(scope, id);
   }
   appendTask(scope: string, event: TaskEntry) {
-    return this.tasks.append(scope, event);
+    const appended = this.tasks.append(scope, event);
+    if (appended) this.notify(event.job);
+    return appended;
   }
   recordWorker(scope: string, entry: TaskEntry, questionUntil: number) {
     return this.transaction(() => {
@@ -149,6 +153,7 @@ export class Ledger {
         event = { ...entry, origin: 'dispatch', kind: 'error', data: { reason: 'unmatched_direction' } };
       }
       this.tasks.appendNext(scope, event);
+      this.notify(job);
       return expires;
     });
   }
@@ -170,9 +175,35 @@ export class Ledger {
           kind: 'direction',
           data: { ...input, order, stage: 'submitted' },
         });
+        this.notify(job);
         if (input.action === 'stop') this.withdraw(row, 'cancel_requested');
       }
       return result;
+    });
+  }
+  taskProgress(scope: string, id: string, position?: string) {
+    return progress(this.db, this.tasks, scope, id, position);
+  }
+  // Wake after a local append. The observer resumes on a later microtask,
+  // outside the writer transaction, and always reads the committed journal.
+  private notify(job: string) {
+    this.observers.get(job)?.forEach((wake) => wake());
+  }
+  waitActivity(job: string, remaining: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const pending = this.observers.get(job) ?? new Set<() => void>();
+      this.observers.set(job, pending);
+      const wake = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', wake);
+        pending.delete(wake);
+        if (!pending.size) this.observers.delete(job);
+        resolve();
+      };
+      // Other SQLite connections cannot send a local notification.
+      const timer = setTimeout(wake, Math.min(1000, remaining));
+      pending.add(wake);
+      signal.addEventListener('abort', wake, { once: true });
     });
   }
   taskHistory(scope: string, id: string) {
@@ -274,6 +305,7 @@ export class Ledger {
     this.db
       .prepare('INSERT INTO events(job,kind,detail) VALUES (?,?,?)')
       .run(id, kind, detail === undefined ? null : JSON.stringify(detail));
+    this.notify(id);
   }
   private find(id: string) {
     return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as Row | undefined;

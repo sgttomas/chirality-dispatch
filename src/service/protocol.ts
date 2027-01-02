@@ -6,6 +6,13 @@ export const taskPath = '/task/v1/mcp';
 export const examineDescription =
   'Examine one TASK job. Read its worker claims, recorded file comparisons, quotation checks, thread references and gaps. Missing thread history makes the examination partial even when the saved answer is complete. Use task_result for the full answer and read_thread for each call and result sequence. A matched quotation alone cannot validate a finding.';
 export const taskJob = z.strictObject({ job_id: z.uuid() });
+export const waitRequest = taskJob.extend({
+  until: z.enum(['input_or_completion', 'completion', 'change']).optional(),
+  timeout_ms: z.int().min(0).max(25000).optional(),
+  position: z.string().min(1).max(256).optional(),
+});
+export const waitDescription =
+  'Wait for this job to ask a question or finish. Set until to completion to skip questions, or change for any journal update. Use timeout_ms 0 for immediate progress, otherwise wait up to 25000 ms (default 20000). Keep position for reconnects and repeat on timeout without resubmitting. Check changes for missed states. On terminal return use task_result for the full answer and examine_task for checks and gaps.';
 export const submission = taskInput.extend({ client_request_id: z.uuid() });
 export const followInput = taskInput.extend({
   predecessor: z.uuid(),
