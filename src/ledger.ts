@@ -93,7 +93,7 @@ export class Ledger {
     at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL, detail TEXT);
   `);
     this.admission = new Admission(this.db);
-    this.tasks = new Tasks(this.db, this.admission);
+    this.tasks = this.transaction(() => new Tasks(this.db, this.admission));
     this.effects = new Effects(this.db);
     if (limit) this.configure(limit);
   }

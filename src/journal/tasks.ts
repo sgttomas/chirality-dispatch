@@ -104,7 +104,46 @@ export class Tasks {
         FROM jobs WHERE id=NEW.job;
     END;
     `);
+    this.bindLegacyResults();
   }
+
+  // In the same transaction as the activity backfill, bind only the recorded
+  // ending. A matching earlier message cannot stand in for a missing ending.
+  private bindLegacyResults() {
+    const legacy = this.db
+      .prepare(
+        `
+      SELECT job FROM task_jobs WHERE version=1 AND result IS NOT NULL
+        AND json_type(result,'$.ending') IS NULL`,
+      )
+      .all();
+    if (!legacy.length) return;
+    const lookup = this.db.prepare(`
+      SELECT t.thread,t.launch,t.turn,t.result,e.entry,e.sequence
+      FROM task_jobs t JOIN task_events e ON e.job=t.job
+      WHERE t.job=? AND e.sequence=(SELECT max(ending) FROM task_activity WHERE job=t.job)`);
+    for (const { job } of legacy) {
+      const row = lookup.get(job!);
+      if (!row) continue;
+      const entry: TaskEntry = JSON.parse(String(row.entry));
+      const message = terminalMessage.safeParse(entry).data;
+      const saved: TaskResult = JSON.parse(String(row.result));
+      if (
+        entry.job === job &&
+        entry.thread === row.thread &&
+        entry.turn === row.turn &&
+        entry.launch === row.launch &&
+        entry.sequence === row.sequence &&
+        message &&
+        saved?.origin === 'worker' &&
+        typeof saved.complete === 'boolean' &&
+        saved.answer === message.data.text &&
+        saved.stop === message.data.stop
+      )
+        this.saveResult(String(job), saved);
+    }
+  }
+
   has(id: string) {
     return !!this.db.prepare('SELECT 1 FROM task_jobs WHERE job=?').get(id);
   }
@@ -247,9 +286,10 @@ export class Tasks {
       )
       .get(scope, id);
     if (!row) return;
-    const saved: (TaskResult & { ending?: number }) | undefined = row.result
+    const stored: (TaskResult & { ending?: number }) | undefined = row.result
       ? JSON.parse(String(row.result))
       : undefined;
+    const saved = stored?.ending === undefined ? undefined : stored;
     return this.resolveResult(
       id,
       saved,

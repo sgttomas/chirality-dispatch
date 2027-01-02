@@ -376,3 +376,116 @@ test('older TASKs reopen with scoped search, selective history and their saved a
     current.close();
   }
 });
+
+for (const removal of ['terminal event', 'all events']) {
+  test('migration preserves only corroborated legacy returns after losing ' + removal, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'task-migrate-'));
+    const path = join(dir, 'db');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const source = new Ledger(path);
+    const cases = [
+      'complete',
+      'length',
+      'unmarked',
+      'stale',
+      'stop mismatch',
+      'mixed',
+      'missing',
+      'unverified',
+      'wrong launch',
+    ];
+    const rows = cases.map((kind) => {
+      const job = source.submitTask('one', randomUUID(), { brief: kind }, policy).view.job_id!;
+      const { thread, launch, turn } = source.taskBinding('one', job)!;
+      const id = { thread, launch, turn, job };
+      const answer = 'Final qualification 🧭 ' + kind;
+      const stop = kind === 'length' ? 'length' : 'stop';
+      const data = { role: 'assistant', text: answer, stop };
+      // The earlier text also matches the saved result. Only the ending can corroborate it.
+      assert.ok(source.start(job));
+      assert.ok(
+        source.appendTask('one', { ...id, sequence: 1, kind: 'message', origin: 'worker', data }),
+      );
+      assert.ok(
+        source.appendTask('one', {
+          ...id,
+          sequence: 2,
+          kind: 'tool_result',
+          origin: 'tool',
+          data: { operation: 'read_1', name: 'read', result: 'Source.', isError: false },
+        }),
+      );
+      assert.ok(
+        source.appendTask('one', {
+          ...id,
+          sequence: 3,
+          kind: 'message',
+          origin: 'worker',
+          data: kind === 'unmarked' ? data : { ...data, hasToolCall: false },
+        }),
+      );
+      source.finish(job, { answer, stop, clean: true });
+      const saved = { answer, stop, complete: stop === 'stop', origin: 'worker' };
+      assert.deepEqual(source.taskResult('one', job), saved);
+      const trusted = ['complete', 'unmarked', 'length'].includes(kind);
+      return { kind, job, thread, saved, trusted };
+    });
+    source.close();
+    const db = new DatabaseSync(path);
+    db.exec(`
+      DROP TRIGGER task_transition;
+      DROP TRIGGER task_activity_append;
+      DROP TABLE task_activity;
+      UPDATE task_jobs SET result=json_remove(result,'$.ending');
+    `);
+    for (const { kind, job } of rows) {
+      if (kind === 'stale')
+        db.prepare(
+          "UPDATE task_events SET entry=json_set(entry,'$.data.text','newer') WHERE job=? AND sequence=3",
+        ).run(job);
+      if (kind === 'stop mismatch')
+        db.prepare(
+          "UPDATE task_events SET entry=json_set(entry,'$.data.stop','length') WHERE job=? AND sequence=3",
+        ).run(job);
+      if (kind === 'wrong launch')
+        db.prepare(
+          "UPDATE task_events SET entry=json_set(entry,'$.launch',?) WHERE job=? AND sequence=3",
+        ).run(randomUUID(), job);
+      if (kind === 'mixed')
+        db.prepare(
+          "UPDATE task_events SET entry=json_set(entry,'$.data.hasToolCall',json('true')) WHERE job=? AND sequence=3",
+        ).run(job);
+      if (kind === 'missing') db.prepare('DELETE FROM task_events WHERE job=? AND sequence=3').run(job);
+      if (kind === 'unverified') db.prepare('DELETE FROM task_events WHERE job=?').run(job);
+    }
+
+    let current = new Ledger(path);
+    try {
+      for (const { job, thread, saved, trusted } of rows) {
+        if (trusted) {
+          const page = threadViews(current, 'one').read({ thread_id: thread });
+          assert.ok('history' in page && page.history === 'present');
+          assert.deepEqual(current.taskResult('one', job), saved);
+        }
+      }
+      db.prepare('DELETE FROM task_events WHERE sequence>=?').run(removal === 'terminal event' ? 3 : 1);
+      for (let pass = 0; pass <= 2; pass++) {
+        if (pass) {
+          current.close();
+          current = new Ledger(path);
+        }
+        for (const { kind, job, thread, saved, trusted } of rows) {
+          if (trusted) {
+            const page = threadViews(current, 'one').read({ thread_id: thread });
+            assert.ok('history' in page && page.history === 'missing');
+          }
+          assert.deepEqual(current.taskResult('one', job), trusted ? saved : undefined, kind);
+          assert.equal(current.taskResult('foreign', job), undefined);
+        }
+      }
+    } finally {
+      current.close();
+      db.close();
+    }
+  });
+}
