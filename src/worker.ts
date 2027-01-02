@@ -25,7 +25,7 @@ export type Execute = (
   record: RecordEvent,
   interaction?: Interaction,
 ) => Promise<Outcome>;
-type Assignment = Pick<TaskLaunch, 'launch' | 'thread' | 'job' | 'turn' | 'brief' | 'limits'>;
+type Assignment = Pick<TaskLaunch, 'launch' | 'thread' | 'job' | 'turn' | 'brief' | 'limits' | 'resume'>;
 export type ExecuteTask = (
   task: Assignment,
   signal: AbortSignal,

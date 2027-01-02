@@ -4,6 +4,7 @@ import { Dispatch } from './dispatch.ts';
 import { Ledger } from './ledger.ts';
 import { listener } from './http.ts';
 import { piExecutor, taskExecutor } from './worker.ts';
+import { sessionInspector } from './threads/read.ts';
 import { scopeOf } from './service/identity.ts';
 import type { ProjectPolicy } from './brief/index.ts';
 
@@ -21,6 +22,7 @@ for (const client of cfg.clients) {
 const dispatch = new Dispatch(ledger, piExecutor(local, stateDir), 300_000, 1500, {
   policy: (scope) => policies.get(scope),
   execute: taskExecutor(local, stateDir),
+  inspect: sessionInspector({ stateDir }),
 });
 let unwatch: (() => void) | undefined;
 const server = listener(dispatch, cfg.clients, cfg.publicHost, { stateDir });

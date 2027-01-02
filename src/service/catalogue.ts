@@ -4,6 +4,7 @@ import { threadViews, type SessionSource } from '../threads/read.ts';
 import type { Dispatch } from '../dispatch.ts';
 import {
   submission,
+  followSubmission,
   taskJob,
   statusRequest,
   resultRequest,
@@ -29,7 +30,9 @@ function respond(call: () => object) {
 export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSource) {
   const server = new McpServer({ name: 'chirality-dispatch-task', version: '1.0.0' });
   const views = taskViews(dispatch.ledger, scope);
-  const threads = threadViews(dispatch.ledger, scope, source);
+  const threads = threadViews(dispatch.ledger, scope, source, (job) =>
+    dispatch.continuationIssue(scope, job),
+  );
   server.registerTool(
     'direct_task',
     { description: directDescription, inputSchema: directRequest },
@@ -49,7 +52,7 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
     'read_thread',
     {
       description:
-        'Read ordered TASK events by thread_id, optionally selecting kind or sequence. Repeat filters with next as cursor to continue, or position to read later changes. Concatenate fragment.text in offset order and parse the JSON for large events. Check history and session separately.',
+        'Read ordered TASK events by thread_id, optionally selecting kind or sequence. Repeat filters with next as cursor to continue, or position to read later changes. Concatenate fragment.text in offset order and parse the JSON for large events. Check history, session and continuation separately.',
       inputSchema: threadRequest,
       annotations: { readOnlyHint: true },
     },
@@ -66,6 +69,18 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
       respond(() => dispatch.submitTask(scope, client_request_id, input)),
   );
   server.registerTool(
+    'follow_up_task',
+    {
+      description:
+        'Request a new job in the same TASK thread. Take predecessor and expected_turn from read_thread.continuation. Retry the exact request and key to recover its receipt.',
+      inputSchema: followSubmission,
+    },
+    ({ client_request_id, predecessor, expected_turn, ...input }) =>
+      respond(() =>
+        dispatch.followTask(scope, client_request_id, input, { predecessor, expected_turn }),
+      ),
+  );
+  server.registerTool(
     'task_status',
     {
       description: 'Read status by job_id or look up the exact original request without submitting it.',
@@ -75,6 +90,10 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
     ({ job_id, request }) =>
       respond(() => {
         if (!request) return views.status(job_id!);
+        if ('predecessor' in request) {
+          const { client_request_id, predecessor, expected_turn, ...input } = request;
+          return views.lookup(client_request_id, input, { predecessor, expected_turn });
+        }
         const { client_request_id, ...input } = request;
         return views.lookup(client_request_id, input);
       }),

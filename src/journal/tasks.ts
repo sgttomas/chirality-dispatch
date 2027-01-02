@@ -9,6 +9,7 @@ import {
   type TaskInput,
 } from '../brief/index.ts';
 import type { Admission } from '../admission.ts';
+import { changedContext, Continuations, type Inspect, type Target } from './continuation.ts';
 import { Directions } from './directions.ts';
 import { effectSummary, type EffectView } from './effects.ts';
 
@@ -35,15 +36,20 @@ const legacyEnding = z.discriminatedUnion('kind', [
   }),
 ]);
 
-function requestIdentity(key: string, input: TaskInput, predecessor?: string) {
+function requestIdentity(key: string, input: TaskInput, target?: Target) {
   // The colon is outside the proof key alphabet, preserving its unique index and old rows.
   const requestKey = 'task:' + key;
-  const digest = createHash('sha256').update(JSON.stringify({ input, predecessor })).digest('hex');
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify({ input, predecessor: target?.predecessor, expected_turn: target?.expected_turn }),
+    )
+    .digest('hex');
   return { requestKey, digest };
 }
 
 export type TaskReceipt = ReturnType<Directions['summary']> & {
   turn?: number;
+  predecessor?: string;
   status: string;
   job_id?: string;
   thread_id?: string;
@@ -73,11 +79,14 @@ export type Binding = {
   turn: number;
   launch: string;
   brief: ResolvedBrief;
+  predecessor?: string;
+  resume?: { predecessor: string; snapshot: string };
 };
 export class Tasks {
   private db: DatabaseSync;
   private admission: Admission;
   readonly directions: Directions;
+  readonly continuations: Continuations;
   constructor(db: DatabaseSync, admission: Admission) {
     this.db = db;
     this.admission = admission;
@@ -85,6 +94,9 @@ export class Tasks {
     // last assistant message without becoming the ending of the answer.
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_directions'").get())
       db.exec('DROP TRIGGER IF EXISTS task_activity_append');
+    // A successor's first position starts at the previous turn's high-water mark.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_snapshots'").get())
+      db.exec('DROP TRIGGER IF EXISTS task_transition');
     db.exec(`
     CREATE TABLE IF NOT EXISTS task_jobs(
       job TEXT PRIMARY KEY REFERENCES jobs(id), version INTEGER NOT NULL CHECK(version=1),
@@ -112,7 +124,9 @@ export class Tasks {
     WHEN EXISTS (SELECT 1 FROM task_jobs WHERE job=NEW.job) BEGIN
       INSERT INTO task_activity(job,status,through)
         SELECT id,status,coalesce((SELECT through FROM task_activity
-          WHERE job=NEW.job ORDER BY seq DESC LIMIT 1),0) FROM jobs WHERE id=NEW.job;
+          WHERE job=NEW.job ORDER BY seq DESC LIMIT 1),
+          (SELECT through FROM task_activity WHERE job=(SELECT predecessor FROM task_jobs WHERE job=NEW.job)
+            ORDER BY seq DESC LIMIT 1),0) FROM jobs WHERE id=NEW.job;
     END;
     CREATE TRIGGER IF NOT EXISTS task_activity_append AFTER INSERT ON task_events BEGIN
       INSERT INTO task_activity(job,status,through,ending)
@@ -124,6 +138,7 @@ export class Tasks {
     `);
     this.bindLegacyResults();
     this.directions = new Directions(db);
+    this.continuations = new Continuations(db);
   }
 
   // In the same transaction as the activity backfill, bind only the recorded
@@ -184,23 +199,26 @@ export class Tasks {
   binding(scope: string, id: string): Binding | undefined {
     const row = this.db
       .prepare(
-        `SELECT t.thread,t.turn,t.launch,t.job,j.input
+        `SELECT t.thread,t.turn,t.launch,t.job,t.predecessor,j.input
       FROM task_jobs t JOIN jobs j ON j.id=t.job WHERE j.scope=? AND j.id=? AND t.version=1`,
       )
       .get(scope, id);
     if (!row) return;
+    const { brief, resume } = JSON.parse(String(row.input));
     return {
       job: id,
       thread: String(row.thread),
       turn: Number(row.turn),
       launch: String(row.launch),
-      brief: JSON.parse(String(row.input)).brief,
+      brief,
+      ...(row.predecessor ? { predecessor: String(row.predecessor) } : {}),
+      ...(resume ? { resume } : {}),
     };
   }
   read(scope: string, id: string): TaskReceipt {
     const row = this.db
       .prepare(
-        `SELECT j.status,j.reason,t.thread,t.turn,t.effort,m.model
+        `SELECT j.status,j.reason,t.thread,t.turn,t.predecessor,t.effort,m.model
       FROM jobs j JOIN task_jobs t ON t.job=j.id JOIN job_models m ON m.job=j.id
       WHERE j.scope=? AND j.id=? AND t.version=1`,
       )
@@ -211,6 +229,7 @@ export class Tasks {
       job_id: id,
       thread_id: String(row.thread),
       turn: Number(row.turn),
+      ...(row.predecessor ? { predecessor: String(row.predecessor) } : {}),
       ...this.directions.summary(id),
       model: String(row.model),
       effort: String(row.effort),
@@ -231,7 +250,7 @@ export class Tasks {
     const rows = this.db
       .prepare(
         `
-      SELECT t.job,t.thread,t.effort,m.model,a.status,a.at,json_extract(j.input,'$.brief.input.brief') AS brief
+      SELECT t.job,t.thread,t.turn,t.predecessor,t.effort,m.model,a.status,a.at,json_extract(j.input,'$.brief.input.brief') AS brief
       FROM jobs j JOIN task_jobs t ON t.job=j.id JOIN job_models m ON m.job=j.id
       JOIN task_activity a ON a.seq=(SELECT max(seq) FROM task_activity WHERE job=t.job AND seq<=?)
       WHERE j.scope=? AND t.version=1 AND (? IS NULL OR a.status=?) AND a.at>=?
@@ -255,11 +274,12 @@ export class Tasks {
     const row = this.db
       .prepare(
         `
-      SELECT t.job,t.launch,t.turn,j.status,json_extract(j.input,'$.brief.workspace') AS workspace,
-        (SELECT count(*) FROM task_events WHERE job=t.job) AS retained,
+      SELECT t.job,t.turn,j.status,json_extract(j.input,'$.brief.workspace') AS workspace,
+        (SELECT count(*) FROM task_events e JOIN task_jobs p ON p.job=e.job JOIN jobs j2 ON j2.id=p.job
+          WHERE p.thread=t.thread AND j2.scope=j.scope AND p.version=1) AS retained,
         (SELECT through FROM task_activity WHERE job=t.job ORDER BY seq DESC LIMIT 1) AS through
       FROM task_jobs t JOIN jobs j ON t.job=j.id
-      WHERE j.scope=? AND t.thread=? AND t.version=1`,
+      WHERE j.scope=? AND t.thread=? AND t.version=1 ORDER BY t.turn DESC LIMIT 1`,
       )
       .get(scope, thread_id);
     if (!row) return;
@@ -267,13 +287,15 @@ export class Tasks {
     const rows = this.db
       .prepare(
         `
-      SELECT e.sequence,e.entry FROM task_events e
-      WHERE e.job=? AND e.sequence>? AND e.sequence<=?
+      SELECT e.sequence,e.entry,t.job,t.turn,t.launch FROM task_events e
+      JOIN task_jobs t ON t.job=e.job JOIN jobs j ON j.id=t.job
+      WHERE j.scope=? AND t.thread=? AND t.version=1 AND e.sequence>? AND e.sequence<=?
         AND (? IS NULL OR e.sequence=?) AND (? IS NULL OR json_extract(e.entry,'$.kind')=?)
       ORDER BY e.sequence LIMIT ?`,
       )
       .iterate(
-        row.job!,
+        scope,
+        thread_id,
         after,
         through,
         sequence ?? null,
@@ -285,7 +307,6 @@ export class Tasks {
     return {
       job: String(row.job),
       turn: Number(row.turn),
-      launch: String(row.launch),
       workspace: String(row.workspace),
       through,
       rows,
@@ -391,32 +412,54 @@ export class Tasks {
       .get(scope, requestKey);
     if (row) return row.digest === digest ? this.read(scope, String(row.id)) : { status: 'conflict' };
   }
-  lookup(scope: string, key: string, input: TaskInput): TaskReceipt {
-    return this.prior(scope, requestIdentity(key, taskInput.parse(input))) ?? { status: 'not_found' };
+  lookup(scope: string, key: string, input: TaskInput, target?: Target): TaskReceipt {
+    return (
+      this.prior(scope, requestIdentity(key, taskInput.parse(input), target)) ?? { status: 'not_found' }
+    );
   }
   submit(
     scope: string,
     key: string,
     request: TaskInput,
     policy: ProjectPolicy,
-    predecessor?: string,
+    target?: Target,
+    inspect?: Inspect,
   ): { view: TaskReceipt; created: boolean } {
     const input = taskInput.parse(request);
-    const identity = requestIdentity(key, input, predecessor);
+    const identity = requestIdentity(key, input, target);
     const prior = this.prior(scope, identity);
     if (prior) return { view: prior, created: false };
     const { requestKey, digest } = identity;
-    if (predecessor !== undefined)
-      return { view: { status: 'refused', reason: 'continuation_unavailable' }, created: false };
+    const parent = target && this.binding(scope, target.predecessor);
+    if (target && !parent) return { view: { status: 'not_found' }, created: false };
+    if (target && parent) {
+      const issue =
+        parent.turn !== target.expected_turn
+          ? 'stale_predecessor'
+          : this.continuations.check(scope, parent, inspect);
+      if (issue)
+        return {
+          view: { status: issue === 'stale_predecessor' ? 'conflict' : 'refused', reason: issue },
+          created: false,
+        };
+    }
     const resolution = resolveBrief(input, policy);
     if (!resolution.ok)
       return { view: { status: 'refused', reason: resolution.reason }, created: false };
     const brief = resolution.value;
+    const change = parent && changedContext(parent.brief, brief);
+    if (change) return { view: { status: 'refused', reason: change }, created: false };
+    const resume = parent && {
+      predecessor: parent.job,
+      snapshot: String(
+        this.db.prepare('SELECT snapshot FROM task_snapshots WHERE job=?').get(parent.job)!.snapshot,
+      ),
+    };
     const rank = input.queue ? 'normal' : undefined;
     const status = this.admission.decide(scope, rank, false, brief.model);
     if (status === 'busy') return { view: { status }, created: false };
     const id = randomUUID(),
-      thread = randomUUID();
+      thread = parent?.thread ?? randomUUID();
     const created = status === 'accepted';
     this.db
       .prepare(
@@ -430,11 +473,13 @@ export class Tasks {
         randomUUID(),
         status,
         Number(created),
-        JSON.stringify({ version: 1, brief }),
+        JSON.stringify({ version: 1, brief, resume }),
       );
     this.db
-      .prepare('INSERT INTO task_jobs(job,version,thread,turn,launch,effort) VALUES (?,1,?,1,?,?)')
-      .run(id, thread, randomUUID(), brief.effort);
+      .prepare(
+        'INSERT INTO task_jobs(job,version,thread,turn,launch,effort,predecessor) VALUES (?,1,?,?,?,?,?)',
+      )
+      .run(id, thread, (parent?.turn ?? 0) + 1, randomUUID(), brief.effort, parent?.job ?? null);
     this.admission.ticket(id, scope, rank, created, undefined, brief.model);
     this.db.prepare('INSERT INTO events(job,kind) VALUES (?,?)').run(id, status);
     return { view: this.read(scope, id), created };

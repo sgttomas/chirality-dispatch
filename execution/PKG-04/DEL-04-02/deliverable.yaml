@@ -1,6 +1,44 @@
 id: DEL-04-02
 name: Same-thread continuation
+code_paths:
+  - src/dispatch.ts
+  - src/ledger.ts
+  - src/journal/continuation.ts
+  - src/journal/effects.ts
+  - src/journal/tasks.ts
+  - src/pi/execute.ts
+  - src/pi/extension.ts
+  - src/pi/protocol.ts
+  - src/pi/resume.ts
+  - src/pi/session.ts
+  - src/pi/startup.ts
+  - src/worker.ts
+  - src/threads/read.ts
+  - src/main.ts
+  - src/service/catalogue.ts
+  - src/service/protocol.ts
+  - scripts/connection/pending.ts
+  - scripts/connection/task.ts
+  - docs/first-return.md
+checks:
+  - test/continuation.test.ts
+  - test/continuation-guards.test.ts
+  - test/bridge.test.ts
+  - test/claims.test.ts
+  - test/task-pi.test.ts
+  - test/task-service.test.ts
+  - test/pi-effects.test.ts
+  - test/thread-reading.test.ts
+  - test/direction.test.ts
+  - test/first-return.test.ts
+  - test/interactive.test.ts
 needs:
+  - from: DEL-02-03
+    condition: "Carry the verified predecessor and session binding to the intended worker launch. Preserve attribution, cancellation and independent cleanup through exit."
+    when: "When forwarding the resume request through MOD-09"
+  - from: DEL-02-05
+    condition: "Any unresolved operation keeps its hold and prevents continuation or tool replay after restart."
+    when: "Before treating a completed job as a resumable predecessor"
   - from: DEL-03-02
     condition: "The retained history and current session availability are separately observable by the scoped caller after restart."
     when: "Before extending MOD-10"

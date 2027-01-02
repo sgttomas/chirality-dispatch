@@ -39,6 +39,10 @@ export function effectSummary(db: DatabaseSync, job: string): { effects?: Effect
   };
 }
 
+export function acceptsWorkerReceipt(state: unknown) {
+  return state === 'running' || state === 'waiting' || state === 'draining' || state === 'cleaning';
+}
+
 // The ledger owns the transaction for each change, including its audit event.
 export class Effects {
   private db: DatabaseSync;
@@ -121,9 +125,7 @@ export class Effects {
     const local = source === 'operator';
     if (
       (outcome !== 'applied' && outcome !== 'failed') ||
-      (local
-        ? state !== 'unknown'
-        : state !== 'running' && state !== 'waiting' && state !== 'draining' && state !== 'cleaning')
+      (local ? state !== 'unknown' : !acceptsWorkerReceipt(state))
     )
       return false;
     return (

@@ -1,6 +1,8 @@
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
 import { directionChannel } from './directions.ts';
+import { predecessor, snapshot } from './resume.ts';
+import { Incompatible } from './session.ts';
 import { prepare, verify } from './startup.ts';
 import { effectRequest, type EffectRequest } from './effects.ts';
 import type { BindDirections, Observation, TaskLaunch, TaskEvent, TaskOutcome } from './protocol.ts';
@@ -88,7 +90,13 @@ export async function execute(
   const { brief } = config;
   const emit = sequenceEvents(config, receive);
   const result: TaskOutcome = {};
-  const client = prepare(config, home);
+  let client: ReturnType<typeof prepare>;
+  try {
+    client = prepare(config, home);
+  } catch (error) {
+    if (error instanceof Incompatible) return { refusal: error.message };
+    throw error;
+  }
   const settled = Promise.withResolvers<void>();
   const controls = directionChannel(config, home, signal, client, emit, () =>
     settled.reject(Error('Direction unavailable')),
@@ -156,6 +164,8 @@ export async function execute(
     emit(await verify(client, config));
     if (!controls.verified() || signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
     const { model, effort, queue, ...assignment } = brief.input;
+    // The session can disappear even while reporting the verified launch.
+    if (config.resume) predecessor(config);
     prompting = true;
     if ((await client.prompt(JSON.stringify(assignment))) !== 'started')
       throw Error('Prompt not started');
@@ -163,10 +173,22 @@ export async function execute(
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     await settled.promise;
-    if (signal.aborted) result.stop = 'aborted';
+    if (!signal.aborted && !result.failure && result.stop === 'stop') {
+      const saved = await snapshot(client, config, signal);
+      if (saved && !signal.aborted) result.snapshot = saved;
+    }
     if (result.stop !== 'stop' && result.stop !== 'length') result.failure ??= 'worker_error';
-  } catch {
-    result.failure = prompting ? 'unconfirmed' : 'worker_error';
+  } catch (error) {
+    if (!prompting && error instanceof Incompatible) result.refusal = error.message;
+    else if (!prompting && config.resume) {
+      // Pi can also fail to start if the prior session directory vanished.
+      try {
+        predecessor(config);
+        result.failure = 'worker_error';
+      } catch (source) {
+        result.refusal = source instanceof Incompatible ? source.message : 'session_unavailable';
+      }
+    } else result.failure = prompting ? 'unconfirmed' : 'worker_error';
   } finally {
     controls.close();
     signal.removeEventListener('abort', abort);
@@ -175,6 +197,13 @@ export async function execute(
     } catch {
       result.failure = 'unconfirmed';
     }
+  }
+  // Withdrawal can arrive while reading the settled session. Keep the text
+  // and any uncertainty from a failed write or cleanup, but no resume binding.
+  if (prompting && signal.aborted) {
+    result.stop = 'aborted';
+    result.failure ??= 'worker_error';
+    delete result.snapshot;
   }
   if (result.failure) emit({ origin: 'pi', kind: 'error', data: { reason: result.failure } });
   return result;

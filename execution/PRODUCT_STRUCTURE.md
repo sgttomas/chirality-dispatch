@@ -19,8 +19,8 @@ paths with the [proof](../README.md#design) and the
 
 The [read-only TASK path](../docs/first-return.md) and the proof use
 one listener, one journal, one scheduler and one process supervisor.
-The TASK path covers assignment, answer, recovery, scoped thread reads
-and direction of an active turn.
+The TASK path covers assignment, answer, recovery, scoped thread reads,
+direction of an active turn and same-thread corrections.
 The operation exchange uses a synthetic writer only in disposable tests.
 Later responsibilities in the table remain targets. See each contribution's
 `code_paths` and `checks` for the implementation and examination points.
@@ -121,7 +121,7 @@ that Dispatch uses.
 | IF-34 | MOD-08 | stored format | Private Pi startup files `models.json` and `settings.json` | Bind the local provider, endpoint, model, effort mapping and limits to the authorized launch. Keep the credential by reference. Check effective agent retry, provider retry and compaction settings independently, including overrides. | DEL-01-02 | in step | exists | Follow the selected stock Pi settings and model schemas. Check again on resume. |
 | IF-14 | MOD-08 | process | Launch request, control and worker events over IPC | Carry frozen brief, thread, job, turn, session intent, operation identity and sequenced events including compaction and per-attempt observations. Preserve exact answer and stop reason. | DEL-01-02 | free | exists | Isolate worker from unrelated context. |
 | IF-15 | MOD-08 | process | Question and direction exchange | Bind delivery evidence to the exact turn and instruction. Reject stale input. | DEL-04-01 | in step | exists | Uses Pi RPC and hooks. An observed instruction and a queued instruction have different evidence. |
-| IF-16 | MOD-08 | in-process | Resume compatibility and ordered prompt | Verify predecessor and session facts. Expose incompatibility and compaction. Required changes supersede reuse. | DEL-04-02 | free | accepted | No tool replay for prefill. |
+| IF-16 | MOD-08 | in-process | Resume compatibility and ordered prompt | Verify predecessor and session facts. Expose incompatibility and compaction. Required changes supersede reuse. | DEL-04-02 | free | exists | Resume only a verified journal and Pi session pair. No tool replay for prefill. |
 | IF-30 | MOD-08 | process | Operation request, grant or refusal and result between Pi extension and worker | Identify job, turn and tool call including nested calls. Await the durable grant before mutation. An absent outcome remains unknown. | DEL-02-05 | in step | exists | Relay over IF-14. The synthetic writer exercises this exchange separately from E1. Q9 remains open for project mutations. |
 | IF-31 | MOD-08 | process | Proof question and marker reply | Publish one complete reply to the intended temporary worker home. | E1 src/lookup.ts | in step | exists | Producer in E1 src/pi-runner.ts. |
 | IF-33 | MOD-08 | in-process | Non-prompting inspection by scoped session binding | Check current session identity, workspace and accessibility using IF-02. Distinguish a known expiry from an inconclusive lookup. Recheck compatibility on launch. | DEL-01-02 | in step | exists | Pi 1.12.0 SessionManager.findById is best effort. No session path from the caller. |
@@ -186,6 +186,16 @@ uses the earlier case only after T3 can report individual requests.
 | DEL-05-04 | Reuse and capacity trial | none |
 | DEL-06-03 | Caller transition | none |
 | DEL-06-04 | Operator turnover | none |
+
+### Supporting changes beside the planned allocation
+
+The allocation and contention counts retain the audited plan. The actual
+[direction paths](PKG-04/DEL-04-01/deliverable.yaml) also include MOD-03
+for the project's opt-in question tool and MOD-13 for forwarding directions.
+The [continuation paths](PKG-04/DEL-04-02/deliverable.yaml) include MOD-09
+for carrying the resume binding through supervised launch and MOD-13 for
+persisting and recovering follow-up attempts. These supporting changes
+use the existing module responsibilities and interfaces.
 
 ### Contended Modules
 

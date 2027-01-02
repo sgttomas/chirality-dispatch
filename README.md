@@ -22,6 +22,9 @@ include ordered events and changes since a previous read.
 [Active directions](docs/first-return.md#direct-an-active-task) let another
 caller on the same connection answer a question, steer the current job
 or request withdrawal and check what reached the worker.
+[A follow-up](docs/first-return.md#continue-a-completed-task) gets a new job
+in the same thread after Dispatch verifies the journal and the saved Pi
+session. Each job keeps its own answer.
 [Tool effect tests](docs/first-return.md#synthetic-tool-effects) use a
 separate synthetic writer available only to the test harness.
 Run `node --test test/first-return.test.ts` after the locked install to

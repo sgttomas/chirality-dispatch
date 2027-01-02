@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { taskInput, taskPath } from '../../src/service/protocol.ts';
+import { attemptInput, taskPath } from '../../src/service/protocol.ts';
 
 export function pending<Input>(input: Input) {
   return {
@@ -29,7 +29,7 @@ const attempt = z.strictObject({
   attempt_id: z.uuid(),
   time: z.iso.datetime(),
   client_request_id: z.uuid(),
-  input: taskInput,
+  input: attemptInput,
   status: z.string(),
   reason: z.string().optional(),
   job_id: z.uuid().optional(),
@@ -37,10 +37,13 @@ const attempt = z.strictObject({
 export type Attempt = z.infer<typeof attempt>;
 const refusal = z.strictObject({
   version: z.literal(1),
-  status: z.enum(['busy', 'refused', 'conflict']),
+  status: z.enum(['busy', 'refused', 'conflict', 'not_found']),
   reason: z.string().optional(),
 });
 const refusalFile = (entry: Attempt) => entry.attempt_id + '-' + entry.client_request_id + '.refusal';
+// Older bridges read every .attempt with a strict independent-assignment schema.
+const attemptFile = (entry: Attempt) =>
+  entry.attempt_id + ('predecessor' in entry.input ? '.followup' : '.attempt');
 
 function privatePath(path: string, directory: boolean) {
   const stat = lstatSync(path);
@@ -91,15 +94,18 @@ export function connection(endpoint: string, file: string, directory: string) {
     }
   }
   function attempts(id?: string) {
+    const extensions = ['.attempt', '.followup'];
     const names = id
-      ? [prefix + id + '.attempt']
-      : readdirSync(directory).filter((name) => name.startsWith(prefix) && name.endsWith('.attempt'));
+      ? extensions.map((suffix) => prefix + id + suffix)
+      : readdirSync(directory).filter(
+          (name) => name.startsWith(prefix) && extensions.some((suffix) => name.endsWith(suffix)),
+        );
     return names
       .flatMap((name) => {
         const stored = read(name.slice(prefix.length));
         if (stored === undefined && id) return [];
         const entry = attempt.parse(stored);
-        if (name !== prefix + entry.attempt_id + '.attempt') throw Error('Unmatched attempt');
+        if (name !== prefix + attemptFile(entry)) throw Error('Unmatched attempt');
         if (entry.job_id || entry.status !== 'pending') return [entry];
         const declined = read(refusalFile(entry));
         return [declined === undefined ? entry : { ...entry, ...refusal.parse(declined) }];
@@ -108,7 +114,7 @@ export function connection(endpoint: string, file: string, directory: string) {
   }
   function record(entry: Attempt) {
     // Separate destinations keep a delayed refusal from replacing a concurrent receipt.
-    if (entry.job_id) save(entry.attempt_id + '.attempt', entry);
+    if (entry.job_id) save(attemptFile(entry), entry);
     else
       save(
         refusalFile(entry),
@@ -117,7 +123,7 @@ export function connection(endpoint: string, file: string, directory: string) {
   }
   function begin(input: Attempt['input']) {
     const entry = attempt.parse(pending(input));
-    save(entry.attempt_id + '.attempt', entry);
+    save(attemptFile(entry), entry);
     return entry;
   }
   return { url, token, begin, attempts, record, read, save };

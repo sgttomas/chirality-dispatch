@@ -10,12 +10,14 @@ export type TaskDirection = Identity & {
 };
 export type BindDirections = (send: (direction: TaskDirection) => void) => void;
 
+export type Resume = { predecessor: string; snapshot: string };
 export type TaskLaunch = Identity & {
   model: string;
   baseUrl: string;
   apiKey: string;
   brief: ResolvedBrief;
   sessionDir: string;
+  resume?: Resume;
   limits?: { contextWindow: number; maxTokens: number };
   fixture?: { extension: string; url: string; name: 'mutate' };
 };
@@ -73,6 +75,8 @@ export type Observation =
   | { origin: 'pi'; kind: 'error'; data: { reason: string } };
 export type TaskEvent = Identity & { sequence: number } & Observation;
 export type TaskOutcome = {
+  snapshot?: string;
+  refusal?: string;
   answer?: string;
   stop?: string;
   failure?: 'worker_error' | 'unconfirmed' | 'invalid_tool' | 'invalid_answer';

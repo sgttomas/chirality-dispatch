@@ -1,9 +1,11 @@
 import { Admission } from './admission.ts';
 import type { Capacity, Priority } from './capacity/index.ts';
+import type { Inspect, Target } from './journal/continuation.ts';
 import type { Instruction, Submission } from './journal/directions.ts';
 import { Effects, type EffectCall, type Receipt } from './journal/effects.ts';
 import {
   Tasks,
+  type Binding,
   type TaskEntry,
   type TaskReceipt,
   type TaskSearch,
@@ -30,6 +32,7 @@ export type Outcome = {
   answer?: string;
   stop?: string;
   refusal?: string;
+  snapshot?: string;
   failure?: 'worker_error' | 'invalid_tool' | 'unconfirmed' | 'invalid_answer';
 };
 type Status =
@@ -98,11 +101,21 @@ export class Ledger {
     this.effects = new Effects(this.db);
     if (limit) this.configure(limit);
   }
-  submitTask(scope: string, key: string, input: TaskInput, policy: ProjectPolicy, predecessor?: string) {
-    return this.transaction(() => this.tasks.submit(scope, key, input, policy, predecessor));
+  submitTask(
+    scope: string,
+    key: string,
+    input: TaskInput,
+    policy: ProjectPolicy,
+    target?: Target,
+    inspect?: Inspect,
+  ) {
+    return this.transaction(() => this.tasks.submit(scope, key, input, policy, target, inspect));
   }
-  lookupTask(scope: string, key: string, input: TaskInput) {
-    return this.tasks.lookup(scope, key, input);
+  lookupTask(scope: string, key: string, input: TaskInput, target?: Target) {
+    return this.tasks.lookup(scope, key, input, target);
+  }
+  continuationIssue(scope: string, prior: Binding, inspect?: Inspect, successor?: Binding) {
+    return this.tasks.continuations.check(scope, prior, inspect, successor);
   }
   taskBinding(scope: string, id: string) {
     return this.tasks.binding(scope, id);
@@ -615,6 +628,8 @@ export class Ledger {
         );
       this.admission.end(id);
       this.event(id, state, reason);
+      if (isTask && state === 'completed' && result.snapshot)
+        this.tasks.continuations.save(row.scope, this.tasks.binding(row.scope, id)!, result.snapshot);
       if (t?.next) {
         const next = this.turn(t.next)!;
         if (state !== 'completed') {

@@ -79,7 +79,11 @@ if (isMainThread)
       { reserved: [] },
     ] satisfies Partial<TaskInput>[])
       assert.equal(l.submitTask('a', call.key, { ...input, ...change }, policy).view.status, 'conflict');
-    assert.equal(l.submitTask('a', call.key, input, policy, 'previous').view.status, 'conflict');
+    assert.equal(
+      l.submitTask('a', call.key, input, policy, { predecessor: 'previous', expected_turn: 1 }).view
+        .status,
+      'conflict',
+    );
     const second = l.submitTask('b', call.key, input, policy).view;
     assert.ok(second.job_id && second.job_id !== first.job_id);
     assert.notEqual(second.thread_id, first.thread_id);
