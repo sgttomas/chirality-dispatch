@@ -77,7 +77,14 @@ test('preserve the original assignment and only the intended project context', (
     { effort: null },
   ])
     assert.equal(taskInput.safeParse({ ...minimal, ...extra }).success, false);
-  for (const change of [{ tools: ['write'] }, { workspace: 'relative' }, { rules: '' }])
+  for (const tools of [['ask'], ['ask', 'read'], ['read', 'ask']])
+    assert.deepEqual(projectPolicy.parse({ ...policy, tools }).tools, tools);
+  for (const change of [
+    { tools: ['ask', 'ask'] },
+    { tools: ['write'] },
+    { workspace: 'relative' },
+    { rules: '' },
+  ])
     assert.equal(projectPolicy.safeParse({ ...policy, ...change }).success, false);
 });
 

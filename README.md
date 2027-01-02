@@ -19,6 +19,9 @@ The [first read-only TASK](docs/first-return.md) uses an opt-in project
 connection to send a plain brief, find its thread and retrieve the complete
 worker answer. [Thread reads](docs/first-return.md#find-and-read-a-task)
 include ordered events and changes since a previous read.
+[Active directions](docs/first-return.md#direct-an-active-task) let another
+caller on the same connection answer a question, steer the current job
+or request withdrawal and check what reached the worker.
 [Tool effect tests](docs/first-return.md#synthetic-tool-effects) use a
 separate synthetic writer available only to the test harness.
 Run `node --test test/first-return.test.ts` after the locked install to
@@ -141,7 +144,7 @@ a fresh home. A small [extension](src/lookup.ts) fixes the role and tool surface
 Both paths are limited to trusted synthetic inputs. A restricted tool list and a clean environment
 do not provide an operating system sandbox. The trusted worker runs as the logged-in user.
 Real project data and project writes are outside both exercises. Only the
-opt-in TASK route accepts a plain assignment and project read settings.
+opt-in TASK route accepts a plain assignment and project tool settings.
 
 ## Licence
 

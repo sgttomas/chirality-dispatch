@@ -1,6 +1,40 @@
 id: DEL-04-01
 name: Direction delivery
+code_paths:
+  - src/brief/index.ts
+  - src/dispatch.ts
+  - src/ledger.ts
+  - src/journal/directions.ts
+  - src/journal/tasks.ts
+  - src/journal/effects.ts
+  - src/worker.ts
+  - src/pi/directions.ts
+  - src/pi/execute.ts
+  - src/pi/extension.ts
+  - src/pi/protocol.ts
+  - src/pi/run.ts
+  - src/pi/startup.ts
+  - src/service/catalogue.ts
+  - src/service/protocol.ts
+  - scripts/connection/task.ts
+  - docs/first-return.md
+checks:
+  - test/direction.test.ts
+  - test/direction-pi.test.ts
+  - test/task-pi.test.ts
+  - test/task-service.test.ts
+  - test/bridge.test.ts
+  - test/brief.test.ts
+  - test/first-return.test.ts
+  - test/pi-effects.test.ts
+  - test/interactive.test.ts
 needs:
+  - from: DEL-01-01
+    condition: "The frozen project tool list controls whether the worker may ask a question. The caller cannot add tools to an assignment."
+    when: "When exposing the question tool to stock Pi"
+  - from: DEL-01-04
+    condition: "The existing project bridge forwards a direction on the scoped connection and keeps instruction retries separate from new assignment attempts."
+    when: "When exercising two callers through project stdio"
   - from: DEL-02-05
     condition: "Retain operation identity, admission and receipt alongside the direction record so stopping cannot lose an independently applied effect."
     when: "Before extending MOD-06"

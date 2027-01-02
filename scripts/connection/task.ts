@@ -9,6 +9,8 @@ import {
   taskJob,
   findRequest,
   threadRequest,
+  directRequest,
+  directDescription,
 } from '../../src/service/protocol.ts';
 import { connection, type Attempt } from './pending.ts';
 
@@ -110,6 +112,7 @@ const page = z.looseObject({
   job_id: z.uuid(),
   thread_id: z.uuid(),
   status: z.string(),
+  turn: z.int().positive().optional(),
   complete: z.boolean(),
   stop: z.string(),
   answer: z.string(),
@@ -132,6 +135,8 @@ async function assemble(client: Client, job_id: string): Promise<Reply> {
     if (!Object.hasOwn(reply, 'answer')) return reply;
     const { answer, next, offset: position, effects, ...meta } = page.parse(reply);
     const end = offset + answer.length;
+    // The first TASK bridge cached pages before turn was exposed. All were turn one.
+    const current = { ...meta, turn: meta.turn ?? 1 };
     if (
       meta.job_id !== job_id ||
       position !== offset ||
@@ -139,15 +144,15 @@ async function assemble(client: Client, job_id: string): Promise<Reply> {
       (next === null
         ? end !== meta.total || stored !== undefined
         : end !== next || next <= offset || next === meta.total) ||
-      (identity && !isDeepStrictEqual(meta, identity))
+      (identity && !isDeepStrictEqual(current, identity))
     )
       throw Error('Inconsistent response');
-    identity = meta;
+    identity = current;
     chunks.push(answer);
     // Fetch the final page on every read so a cached prefix alone never grants access.
     // A local reconciliation may have resolved an effect since the prefix was read.
     if (next === null)
-      return { ...meta, ...(effects === undefined ? {} : { effects }), answer: chunks.join('') };
+      return { ...current, ...(effects === undefined ? {} : { effects }), answer: chunks.join('') };
     if (stored === undefined) store.save(name, { version: 1, page: reply });
     offset = next;
   }
@@ -207,6 +212,11 @@ async function readPage(client: Client, input: z.infer<typeof threadRequest>, as
   }
 }
 
+server.registerTool(
+  'direct_task',
+  { description: directDescription, inputSchema: directRequest },
+  (input) => respond(() => remote((client) => call(client, 'direct_task', input))),
+);
 server.registerTool(
   'find_tasks',
   {

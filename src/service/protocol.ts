@@ -28,3 +28,23 @@ export const threadRequest = page.extend({
   kind: z.string().min(1).optional(),
   sequence: z.int().positive().optional(),
 });
+
+export const directRequest = taskJob
+  .extend({
+    expected_turn: z.int().positive(),
+    instruction_id: z.uuid(),
+    action: z.enum(['answer', 'steer', 'stop']),
+    text: z.string().regex(/\S/).optional(),
+    question_id: z.uuid().optional(),
+    after: z.uuid().optional(),
+  })
+  .refine(
+    (d) =>
+      (d.action === 'answer') === (d.question_id !== undefined) &&
+      (d.action !== 'stop') === (d.text !== undefined) &&
+      (d.action === 'steer' || d.after === undefined),
+    'Answer with question_id and text, steer with text and optional after, or stop without arguments.',
+  );
+
+export const directDescription =
+  'Direct an active job with expected_turn from task_status and a new instruction_id UUID. Retry unchanged with that ID. Answer with question_id and text. Steer with text, giving the last observed steer ID as after for subsequent steering. Stop requests withdrawal. Only observed confirms worker receipt.';

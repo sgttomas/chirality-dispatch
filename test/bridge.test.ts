@@ -108,6 +108,7 @@ test(
     const answer = parts.join('');
     const offsets = parts.map((_, i) => parts.slice(0, i).join('').length);
     const requests: number[] = [];
+    let turn: number | undefined;
     let loss = 2,
       denied = false,
       malformed = false,
@@ -149,6 +150,7 @@ test(
               status: 'completed',
               job_id,
               thread_id,
+              turn,
               answer: parts[index],
               total: answer.length,
               complete: true,
@@ -171,14 +173,20 @@ test(
     const original = await stdio(t, url, path);
     assert.equal((await original.call('task_result', { job_id })).answer, answer);
     await original.client.close();
+    // Earlier bridges saved prefixes without a turn. Reopen on the newer service.
+    turn = 1;
     const { call } = await stdio(t, url, path);
     const full = await call('task_result', { job_id });
     assert.equal(full.answer, answer);
     assert.equal(full.complete, true);
+    assert.equal(full.turn, 1);
     assert.deepEqual(requests, [...offsets.slice(0, 3), offsets[2], offsets[3], offsets[3], offsets[3]]);
     const page = await call('task_result', { job_id, offset: 0 });
     assert.equal(page.answer, unit);
     assert.equal(page.next, offsets[1]);
+    turn = 2;
+    assert.deepEqual(await call('task_result', { job_id }), { status: 'unavailable' });
+    turn = 1;
     malformed = true;
     assert.deepEqual(await call('task_result', { job_id }), { status: 'unavailable' });
     denied = true;
@@ -313,6 +321,7 @@ test(
     const { call, client } = await stdio(t, url, path);
     assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), [
       'cancel_task',
+      'direct_task',
       'find_tasks',
       'read_thread',
       'recover_task',

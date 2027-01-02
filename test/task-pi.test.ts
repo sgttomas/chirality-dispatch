@@ -17,6 +17,8 @@ import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { RpcClient } from '@earendil-works/pi-coding-agent';
+import { directionChannel } from '../src/pi/directions.ts';
 import { readSource } from '../src/pi/extension.ts';
 import type { TaskLaunch, TaskEvent, TaskOutcome, TaskMessage } from '../src/pi/protocol.ts';
 import { inspectSession } from '../src/pi/session.ts';
@@ -410,4 +412,57 @@ test('private provider errors stay out of IPC text and observations', async (t) 
   assert.equal(response.outcome.stop, 'error');
   assert.doesNotMatch(JSON.stringify(response), /private-diagnostic|synthetic-provider/);
   assert.equal(captures.length, 1);
+});
+
+test('Pi steering evidence must include the exact instruction and turn even if the RPC reply is delayed', async (t) => {
+  const { setup, captures } = await fixture(t, () => assert.fail('Unexpected prompt'));
+  const { home, launch } = setup();
+  const { job, thread, turn } = launch;
+  const client = new RpcClient();
+  const sent = Promise.withResolvers<string>();
+  const queued = Promise.withResolvers<'queued'>();
+  const stages: string[] = [];
+  client.steer = async (wire) => {
+    sent.resolve(wire);
+    return queued.promise;
+  };
+  const channel = directionChannel(
+    launch,
+    home,
+    new AbortController().signal,
+    client,
+    (event) => {
+      assert.ok(event.kind === 'direction');
+      stages.push(event.data.stage);
+    },
+    () => assert.fail('Unexpected channel failure'),
+  );
+  assert.ok(channel.verified());
+  channel.started();
+  const steer = {
+    job,
+    thread,
+    turn,
+    launch: launch.launch,
+    action: 'steer' as const,
+    instruction_id: randomUUID(),
+    text: 'Check the timing.',
+  };
+  channel.accept(steer);
+  const wire = await sent.promise;
+  const observe = (content: string) =>
+    channel.event({ type: 'message_end', message: { role: 'user', content, timestamp: 1 } });
+  assert.deepEqual(JSON.parse(wire), steer);
+  observe(steer.text);
+  observe(wire.replace(steer.instruction_id, randomUUID()));
+  observe(JSON.stringify({ ...JSON.parse(wire), turn: 2 }));
+  assert.deepEqual(stages, []);
+  observe(wire);
+  assert.deepEqual(stages, ['observed']);
+  queued.resolve('queued');
+  await delay(0);
+  observe(wire);
+  assert.deepEqual(stages, ['observed']);
+  assert.equal(captures.length, 0);
+  channel.close();
 });

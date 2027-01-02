@@ -1,5 +1,6 @@
 import { Admission } from './admission.ts';
 import type { Capacity, Priority } from './capacity/index.ts';
+import type { Instruction, Submission } from './journal/directions.ts';
 import { Effects, type EffectCall, type Receipt } from './journal/effects.ts';
 import {
   Tasks,
@@ -108,6 +109,56 @@ export class Ledger {
   }
   appendTask(scope: string, event: TaskEntry) {
     return this.tasks.append(scope, event);
+  }
+  recordWorker(scope: string, entry: TaskEntry, questionUntil: number) {
+    return this.transaction(() => {
+      let event = entry;
+      const { job } = entry;
+      let expires: number | undefined;
+      if (entry.kind === 'question') {
+        const task = this.tasks.binding(scope, job);
+        if (entry.origin !== 'pi' || !task?.brief.tools.includes('ask'))
+          throw Error('Unexpected question');
+        if (this.find(job)?.status === 'draining') {
+          event = {
+            ...entry,
+            origin: 'dispatch',
+            kind: 'error',
+            data: { reason: 'question_withdrawn' },
+          };
+        } else {
+          expires = questionUntil;
+          event = { ...entry, data: this.tasks.directions.ask(job, entry.data, expires) };
+        }
+      } else if (entry.kind === 'direction' && !this.tasks.directions.observe(entry)) {
+        event = { ...entry, origin: 'dispatch', kind: 'error', data: { reason: 'unmatched_direction' } };
+      }
+      this.tasks.appendNext(scope, event);
+      return expires;
+    });
+  }
+  directTask(scope: string, input: Instruction, deadline: number): Submission {
+    return this.transaction(() => {
+      const target = this.tasks.binding(scope, input.job_id);
+      if (!target) return { view: { status: 'not_found' } };
+      const row = this.find(target.job)!;
+      const result = this.tasks.directions.submit(scope, target, row.status, input, deadline);
+      if (result.command) {
+        const { job, thread, turn, launch } = target;
+        const { order } = result.view;
+        this.tasks.appendNext(scope, {
+          job,
+          thread,
+          turn,
+          launch,
+          origin: 'caller',
+          kind: 'direction',
+          data: { ...input, order, stage: 'submitted' },
+        });
+        if (input.action === 'stop') this.withdraw(row, 'cancel_requested');
+      }
+      return result;
+    });
   }
   taskHistory(scope: string, id: string) {
     return this.tasks.history(scope, id);
@@ -458,6 +509,7 @@ export class Ledger {
       row.status === 'cleaning'
     ) {
       this.db.prepare("UPDATE jobs SET status='draining', reason=? WHERE id=?").run(reason, id);
+      if (this.tasks.has(id)) this.tasks.directions.closeQuestion(id, reason);
       this.event(id, 'draining', reason);
     }
   }
@@ -488,12 +540,13 @@ export class Ledger {
         row?.scope !== scope ||
         !row.held ||
         !this.tasks.has(id) ||
-        !['running', 'draining'].includes(row.status)
+        !['running', 'waiting', 'draining'].includes(row.status)
       )
         throw Error('Unexpected worker exit');
       const provisional = this.tasks.resolveResult(id, result, false);
       if (provisional) this.tasks.saveResult(id, provisional);
-      if (row.status === 'running')
+      this.tasks.directions.finish(id);
+      if (row.status === 'running' || row.status === 'waiting')
         this.db.prepare("UPDATE jobs SET status='cleaning' WHERE id=?").run(id);
       this.event(id, 'worker_exit', { stop: result.stop });
     });
@@ -514,7 +567,10 @@ export class Ledger {
       let state: Status,
         reason: string | null = null,
         findings = null;
-      if (isTask) this.effects.interrupt(id);
+      if (isTask) {
+        this.tasks.directions.finish(id);
+        this.effects.interrupt(id);
+      }
       if (!result.clean || result.failure === 'unconfirmed' || (isTask && this.effects.unresolved(id))) {
         state = 'unknown';
         reason = 'reconcile_locally';
@@ -593,6 +649,7 @@ export class Ledger {
         this.db
           .prepare("UPDATE jobs SET status='unknown',reason='reconcile_locally' WHERE id=?")
           .run(id);
+        this.tasks.directions.finish(id);
         this.effects.interrupt(id);
         const t = this.turn(id);
         if (t?.effect === 'in_flight') this.save(id, { ...t, effect: 'unknown' });

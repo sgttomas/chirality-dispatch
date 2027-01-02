@@ -5,12 +5,14 @@ import type { Order } from './register.ts';
 import type { Control, Selection, Focus, FollowAction } from './review.ts';
 import { recheckBrief, type ProjectPolicy, type TaskInput } from './brief/index.ts';
 import type { TaskReceipt } from './journal/tasks.ts';
-import type { Execute, ExecuteTask, TaskEvent, EffectCall } from './worker.ts';
+import type { Instruction } from './journal/directions.ts';
+import type { Execute, ExecuteTask, TaskEvent, EffectCall, TaskDirection } from './worker.ts';
 export type { Execute };
 
 type TaskRuntime = {
   policy: (scope: string) => ProjectPolicy | undefined;
   execute: ExecuteTask;
+  questionMs?: number;
 };
 
 type Active = {
@@ -20,7 +22,10 @@ type Active = {
   task: boolean;
   expires: number;
   questionUntil?: number;
+  questionTimer?: NodeJS.Timeout;
   send?: (msg: Control) => void;
+  direct?: (command: TaskDirection) => void;
+  pending: TaskDirection[];
   done: Promise<void>;
 };
 export class Dispatch {
@@ -57,6 +62,26 @@ export class Dispatch {
     if (created) this.launch(scope, view.job_id!);
     return view;
   }
+  directTask(scope: string, input: Instruction) {
+    const active = this.active.get(input.job_id);
+    const a = active?.task && active.scope === scope ? active : undefined;
+    this.expireActive(a);
+    const { view, command } = this.ledger.directTask(
+      scope,
+      input,
+      Math.min(a?.expires ?? 0, a?.questionUntil ?? Infinity),
+    );
+    if (a && command) {
+      if (command.action === 'answer') this.clearQuestion(a);
+      try {
+        if (a.direct) a.direct(command);
+        else a.pending.push(command);
+      } finally {
+        if (command.action === 'stop') a.control.abort();
+      }
+    } else if (a && view.status === 'expired') this.expireActive(a);
+    return view;
+  }
   cancelTask(scope: string, id: string, reason?: string) {
     const view = this.ledger.cancelTask(scope, id, reason);
     if (view.status === 'draining') {
@@ -78,6 +103,11 @@ export class Dispatch {
       }
     }
   }
+  private clearQuestion(a: Active) {
+    clearTimeout(a.questionTimer);
+    a.questionTimer = undefined;
+    a.questionUntil = undefined;
+  }
   private interrupt(a: Active, reason: 'deadline' | 'shutdown') {
     if (a.task) this.cancelTask(a.scope, a.id, reason);
     else this.cancel(a.scope, a.id, reason);
@@ -95,8 +125,10 @@ export class Dispatch {
     }
   }
   private expireActive(a?: Active, now = Date.now()) {
-    if (a && now >= Math.min(a.expires, a.questionUntil ?? Infinity) && !a.control.signal.aborted)
-      this.interrupt(a, 'deadline');
+    if (!a || a.control.signal.aborted) return;
+    if (a.task && a.questionUntil !== undefined && now >= a.questionUntil)
+      this.cancelTask(a.scope, a.id, 'question_expired');
+    else if (now >= Math.min(a.expires, a.questionUntil ?? Infinity)) this.interrupt(a, 'deadline');
   }
   submit(scope: string, order: Order): View {
     if (this.stopping) return { status: 'unavailable' };
@@ -136,12 +168,13 @@ export class Dispatch {
       scope,
       control,
       task: !!task,
+      pending: [],
       expires: this.ledger.admittedAt(id) + this.deadlineMs,
       done: Promise.resolve(),
     };
     this.active.set(id, a);
     const deadline = setTimeout(
-      () => this.interrupt(a, 'deadline'),
+      () => this.expireActive(a, Math.max(a.expires, Date.now())),
       Math.max(0, a.expires - Date.now()),
     );
     a.done = Promise.resolve()
@@ -155,13 +188,29 @@ export class Dispatch {
         }
         const turn = this.ledger.turn(id);
         let receipt: Promise<void> | undefined;
+        let workerSequence = 0;
         const event = (kind: string, detail?: unknown) => {
           if (task) {
             if (kind === 'event') {
               const entry = detail as TaskEvent;
-              if (entry.job !== id || !this.ledger.appendTask(scope, entry))
+              if (entry.job !== id || entry.sequence !== ++workerSequence)
                 throw Error('Out of order event');
+              this.expireActive(a);
+              const until = this.ledger.recordWorker(
+                scope,
+                entry,
+                Math.min(a.expires, Date.now() + (this.tasks?.questionMs ?? 90000)),
+              );
+              if (until !== undefined) {
+                a.questionUntil = until;
+                a.questionTimer = setTimeout(
+                  () => this.expireActive(a, Math.max(until, Date.now())),
+                  Math.max(0, until - Date.now()),
+                );
+              }
             } else if (kind === 'worker_exit') {
+              this.expireActive(a);
+              this.clearQuestion(a);
               this.ledger.taskExited(scope, id, detail as Pick<Outcome, 'answer' | 'stop'>);
             } else this.ledger.event(id, kind, detail);
             return;
@@ -205,18 +254,29 @@ export class Dispatch {
               call.turn === task.turn &&
               call.launch === task.launch;
             result = check.ok
-              ? await this.tasks!.execute(task, control.signal, event, {
-                  grant: (call) => {
-                    this.expireActive(a);
-                    return (
-                      !control.signal.aborted &&
-                      matches(call) &&
-                      this.ledger.grantEffect(scope, call, a.expires)
-                    );
+              ? await this.tasks!.execute(
+                  task,
+                  control.signal,
+                  event,
+                  {
+                    grant: (call) => {
+                      this.expireActive(a);
+                      return (
+                        !control.signal.aborted &&
+                        matches(call) &&
+                        this.ledger.grantEffect(scope, call, a.expires)
+                      );
+                    },
+                    receipt: (call, outcome) =>
+                      matches(call) && this.ledger.receiveEffect(scope, call, outcome),
                   },
-                  receipt: (call, outcome) =>
-                    matches(call) && this.ledger.receiveEffect(scope, call, outcome),
-                })
+                  (send) => {
+                    if (a.direct) throw Error('Duplicate worker binding');
+                    a.direct = send;
+                    if (!control.signal.aborted) for (const command of a.pending) send(command);
+                    a.pending = [];
+                  },
+                )
               : { clean: true, refusal: check.reason };
           } else if (!this.ledger.proofModelMatches(id))
             result = { clean: true, failure: 'worker_error' };
@@ -244,6 +304,7 @@ export class Dispatch {
       })
       .finally(() => {
         clearTimeout(deadline);
+        this.clearQuestion(a);
         this.active.delete(id);
         this.tick();
       });

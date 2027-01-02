@@ -29,6 +29,7 @@ const policy: ProjectPolicy = {
 const taskRoute = '/task/v1/mcp';
 const taskTools = [
   'cancel_task',
+  'direct_task',
   'find_tasks',
   'read_thread',
   'start_task',
@@ -160,6 +161,7 @@ test(
       task_status: id,
       task_result: id,
       cancel_task: id,
+      direct_task: { ...id, expected_turn: 1, instruction_id: randomUUID(), action: 'stop' },
       read_thread: { thread_id: id.job_id },
     });
     const proofCalls = (id: Record<string, unknown>) => ({
@@ -215,6 +217,13 @@ test(
     for (const [name, args] of Object.entries({
       start_task: { ...start, project: 'other', client: 'other' },
       task_status: { ...taskId, scope: 'foreign' },
+      direct_task: {
+        ...taskId,
+        expected_turn: 1,
+        instruction_id: randomUUID(),
+        action: 'answer',
+        text: 'unbound',
+      },
       cancel_task: { ...taskId, expected_turn: 2, instruction_id: randomUUID() },
       task_result: { ...taskId, offset: -1 },
       find_tasks: { scope: 'foreign' },
@@ -231,6 +240,7 @@ test(
     );
     await assert.rejects(proof.raw('start_task', start), /not found/);
     await assert.rejects(proof.raw('find_tasks', {}), /not found/);
+    await assert.rejects(proof.raw('direct_task', taskCalls(taskId).direct_task), /not found/);
     await assert.rejects(proof.raw('read_thread', { thread_id: task.thread_id }), /not found/);
     assert.deepEqual(snapshot(task.job_id), before);
     assert.deepEqual(launches, [task.job_id, 'proof']);
@@ -285,6 +295,7 @@ test(
       );
       const status = await again.call('task_status', id);
       assert.equal(status.status, stop === 'stop' ? 'completed' : 'failed');
+      assert.equal(status.turn, 1);
       if (stop === 'length') assert.equal(status.reason, 'incomplete');
       assert.equal('answer' in status, false);
       assert.ok(JSON.stringify(status).length < 1024);
@@ -306,6 +317,8 @@ test(
       let assembled = '';
       do {
         const page = await again.call('task_result', { ...id, offset: assembled.length });
+        // Old bridges compare even the last page to a saved pre-direction prefix.
+        assert.equal(Object.hasOwn(page, 'turn'), false);
         assert.equal(page.offset, assembled.length);
         assert.equal(page.total, answer.length);
         assert.ok(typeof page.answer === 'string' && page.answer.length && page.answer.isWellFormed());

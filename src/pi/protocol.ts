@@ -1,7 +1,15 @@
 import type { ResolvedBrief } from '../brief/index.ts';
 import type { EffectRequest } from './effects.ts';
 
-type Identity = { launch: string; job: string; thread: string; turn: number };
+export type Identity = { launch: string; job: string; thread: string; turn: number };
+export type TaskDirection = Identity & {
+  instruction_id: string;
+  action: 'answer' | 'steer' | 'stop';
+  question_id?: string;
+  text?: string;
+};
+export type BindDirections = (send: (direction: TaskDirection) => void) => void;
+
 export type TaskLaunch = Identity & {
   model: string;
   baseUrl: string;
@@ -43,6 +51,12 @@ export type Observation =
       origin: 'caller';
       kind: 'message';
       data: { role: 'user'; text: string };
+    }
+  | { origin: 'pi'; kind: 'question'; data: { question_id: string; text: string } }
+  | {
+      origin: 'pi' | 'worker';
+      kind: 'direction';
+      data: TaskDirection & { stage: 'queued' | 'observed' };
     }
   | { origin: 'pi'; kind: 'tool_call'; data: Tool & { args: unknown } }
   | {
