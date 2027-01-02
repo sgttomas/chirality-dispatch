@@ -279,8 +279,9 @@ whether to start fresh with `start_task`. There is no automatic replacement.
 
 | Example reason | Meaning |
 | --- | --- |
-| `predecessor_incomplete`, `direction_unconfirmed` | The latest job has no completed return or a direction lacks a confirmed receipt. |
-| `reconcile_locally` | Execution, cleanup or an admitted operation remains uncertain. Keep the hold for local review. |
+| `predecessor_incomplete` | The latest job has no completed return. An active job may still receive a receipt for an operation already granted. |
+| `direction_unconfirmed` | A direction lacks a confirmed receipt. |
+| `reconcile_locally` | Execution, cleanup or an operation has an unknown outcome, or a grant remains outstanding after the worker can no longer report its result. Keep the hold for local review. |
 | `history_changed`, `session_unverified` | The journal no longer matches the saved turn, or an older job lacks the binding required for resume. |
 | `session_missing`, `session_expired`, `session_mismatch`, `session_unavailable` | The session is absent, explicitly expired, different or inaccessible. No retention period is implied. |
 | `workspace_changed`, `tools_changed`, `instructions_changed` | Workspace identity, ordered tool definitions or required instructions changed. |
@@ -291,8 +292,11 @@ Pi can create a session when given a missing identifier or path.
 Dispatch stages an exact copy of the bound session in the worker's private
 home. It compares Pi's loaded messages, effective settings and ordered tools
 with the expected context and checks the original again before prompting.
-The worker appends a verified suffix only to the existing file. The
-journal records a new resume binding only for a completed job. A new
+The worker appends a verified suffix only to the existing file. If
+withdrawal reaches the worker before that append, the saved session stays
+unchanged. A late answer remains incomplete with an `aborted` stop. An
+append failure leaves the outcome uncertain. The journal records a new
+resume binding only for a completed job. A new
 provider process can process the entire saved conversation without
 repeating the earlier tool actions. This establishes no cache hit.
 

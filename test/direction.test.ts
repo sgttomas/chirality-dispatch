@@ -234,6 +234,62 @@ test('shared callers race at one question and only the exact instruction can be 
   assert.equal(await b.direct(winner), 'observed');
 });
 
+test('a live effect can still report a receipt until interruption leaves the grant unresolved', async (t) => {
+  const { a, b, worker, id, stop, observer, root, finish } = await fixture(t);
+  const tool = { operation: 'first', name: 'mutate' };
+  worker.emit('pi', 'tool_call', { ...tool, args: {} });
+  worker.emit('tool', 'operation', { ...tool, effect: 'grant_requested' });
+  assert.ok(worker.effects.grant({ ...id, ...tool }));
+  const target = { predecessor: id.job, expected_turn: id.turn };
+  async function check(status: string, reason: string) {
+    const view = await a.call('read_thread', { thread_id: id.thread });
+    assert.equal((await b.status()).status, status);
+    assert.ok('continuation' in view);
+    assert.deepEqual(view.continuation, { ...target, available: false, reason });
+    assert.deepEqual(
+      await b.call('follow_up_task', {
+        ...target,
+        client_request_id: randomUUID(),
+        brief: 'Reconsider.',
+        queue: true,
+      }),
+      { status: 'refused', reason },
+    );
+  }
+  await check('running', 'predecessor_incomplete');
+  worker.emit('pi', 'question', question);
+  await check('waiting', 'predecessor_incomplete');
+  assert.equal(await a.direct(stop), 'submitted');
+  await check('draining', 'predecessor_incomplete');
+  await finish();
+  await check('unknown', 'reconcile_locally');
+  assert.equal(
+    (await a.call('start_task', { client_request_id: randomUUID(), brief: 'Compete.' })).status,
+    'busy',
+  );
+  assert.equal(observer.prepare('SELECT count(*) AS n FROM task_jobs').get()!.n, 1);
+  assert.deepEqual(
+    observer
+      .prepare('SELECT status FROM task_effects')
+      .all()
+      .map((row) => row.status),
+    ['unknown'],
+  );
+  // Independently vary the job and effect records after the worker has exited.
+  // Neither a live-looking job with an unknown effect nor a stranded grant is safe.
+  const db = new DatabaseSync(join(root, 'db'));
+  try {
+    db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(id.job);
+    await check('running', 'reconcile_locally');
+    db.prepare("UPDATE jobs SET status='completed', held=0 WHERE id=?").run(id.job);
+    db.prepare("UPDATE task_effects SET status='in_flight' WHERE job=?").run(id.job);
+    await check('completed', 'reconcile_locally');
+    assert.equal(observer.prepare('SELECT count(*) AS n FROM task_jobs').get()!.n, 1);
+  } finally {
+    db.close();
+  }
+});
+
 test('stop while steering is queued retains admitted effects and suppresses late success', async (t) => {
   const { a, b, worker, id, steer, stop, inbox, ack, finish } = await fixture(t);
   const first = { operation: 'first', name: 'mutate' };

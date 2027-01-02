@@ -88,9 +88,11 @@ export async function verifyLoaded(client: RpcClient, config: TaskLaunch, entrie
 
 // Only the current worker owns the active turn. Open the existing file without
 // O_CREAT and validate its precise prefix again through that descriptor.
-export async function snapshot(client: RpcClient, config: TaskLaunch) {
+export async function snapshot(client: RpcClient, config: TaskLaunch, signal: AbortSignal) {
   const { sessionFile, sessionId } = await client.getState();
+  if (signal.aborted) return;
   const { entries } = await client.getEntries();
+  if (signal.aborted) return;
   if (!sessionFile || sessionId !== config.thread) throw new Incompatible('session_mismatch');
   const bytes = readFileSync(sessionFile);
   const text = bytes.toString('utf8');
@@ -112,6 +114,7 @@ export async function snapshot(client: RpcClient, config: TaskLaunch) {
     const fd = openSync(prior.file, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
     try {
       if (!readFileSync(fd).equals(prior.bytes)) throw new Incompatible('session_mismatch');
+      if (signal.aborted) return;
       writeFileSync(fd, bytes.subarray(offset));
       fsyncSync(fd);
     } finally {

@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -133,7 +135,10 @@ test(
       );
       return start.call(this);
     });
+    const mode = statSync(path).mode & 0o777;
     const cases = [
+      // Root bypasses ordinary file permission checks.
+      ...(process.getuid?.() === 0 ? [] : ['session_unavailable']),
       'session_missing',
       'session_mismatch',
       'session_expired',
@@ -211,6 +216,27 @@ test(
           );
           renameSync(path + '.absent', path);
         }
+        if (reason === 'session_unavailable') {
+          for (const entry of [dir, path]) {
+            const permissions = statSync(entry).mode & 0o777;
+            chmodSync(entry, 0);
+            try {
+              assert.throws(() => readFileSync(path), { code: 'EACCES' });
+              const view = await caller.call('read_thread', { thread_id: thread });
+              assert.ok('continuation' in view);
+              assert.deepEqual(view.continuation, {
+                predecessor,
+                expected_turn: 1,
+                available: false,
+                reason,
+              });
+              assert.deepEqual(await attempt(), { status: 'refused', reason });
+              assert.deepEqual(await denied.call('follow_up_task', request), { status: 'not_found' });
+            } finally {
+              chmodSync(entry, permissions);
+            }
+          }
+        }
         const queued = await attempt();
         assert.equal(queued.status, 'queued');
         assert.equal(launches, 0);
@@ -261,9 +287,11 @@ test(
         assert.deepEqual(await denied.call('read_thread', { thread_id: thread }), {
           status: 'not_found',
         });
+        if (reason === 'session_unavailable') chmodSync(path, 0);
         ledger.throttle(1);
         service.tick();
         const done = await wait(ledger, queued.job_id!);
+        if (reason === 'session_unavailable') chmodSync(path, mode);
         assert.equal(done.status, 'failed', reason);
         assert.equal((await caller.call('task_status', { job_id: queued.job_id })).reason, reason);
         assert.deepEqual(await attempt(), done);
@@ -293,6 +321,7 @@ test(
         server.closeAllConnections();
         server.close();
         ledger.close();
+        if (reason === 'session_unavailable') chmodSync(path, mode);
         if (reason === 'session_missing') renameSync(path + '.missing', path);
         if (reason === 'session_mismatch') writeFileSync(path, bytes);
       }

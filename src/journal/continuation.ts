@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ProjectPolicy, ResolvedBrief } from '../brief/index.ts';
+import { acceptsWorkerReceipt } from './effects.ts';
 import type { Binding } from './tasks.ts';
 
 export type Target = { predecessor: string; expected_turn: number };
@@ -82,11 +83,14 @@ export class Continuations {
       )
       .get(scope, prior.job);
     if (!row || row.latest !== (successor?.job ?? prior.job)) return 'stale_predecessor';
+    const live = row.held === 1 && acceptsWorkerReceipt(row.status);
     if (
       row.status === 'unknown' ||
       this.db
-        .prepare("SELECT 1 FROM task_effects WHERE job=? AND status IN ('in_flight','unknown')")
-        .get(prior.job)
+        .prepare(
+          "SELECT 1 FROM task_effects WHERE job=? AND (status='unknown' OR (status='in_flight' AND ?=0))",
+        )
+        .get(prior.job, Number(live))
     )
       return 'reconcile_locally';
     if (row.status !== 'completed' || row.held) return 'predecessor_incomplete';

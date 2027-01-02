@@ -173,9 +173,11 @@ export async function execute(
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     await settled.promise;
-    if (signal.aborted) result.stop = 'aborted';
+    if (!signal.aborted && !result.failure && result.stop === 'stop') {
+      const saved = await snapshot(client, config, signal);
+      if (saved && !signal.aborted) result.snapshot = saved;
+    }
     if (result.stop !== 'stop' && result.stop !== 'length') result.failure ??= 'worker_error';
-    if (!result.failure && result.stop === 'stop') result.snapshot = await snapshot(client, config);
   } catch (error) {
     if (!prompting && error instanceof Incompatible) result.refusal = error.message;
     else if (!prompting && config.resume) {
@@ -195,6 +197,13 @@ export async function execute(
     } catch {
       result.failure = 'unconfirmed';
     }
+  }
+  // Withdrawal can arrive while reading the settled session. Keep the text
+  // and any uncertainty from a failed write or cleanup, but no resume binding.
+  if (prompting && signal.aborted) {
+    result.stop = 'aborted';
+    result.failure ??= 'worker_error';
+    delete result.snapshot;
   }
   if (result.failure) emit({ origin: 'pi', kind: 'error', data: { reason: result.failure } });
   return result;

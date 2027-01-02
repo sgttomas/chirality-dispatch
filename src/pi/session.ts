@@ -86,10 +86,10 @@ export function savedSession(binding: Previous) {
     const dir = realpathSync(sessionDir);
     const names = readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
     if (!names.length) throw new Incompatible('session_missing');
-    if (names.length !== 1 || !lstatSync(join(dir, names[0]!)).isFile())
-      throw new Incompatible('session_mismatch');
-    const file = SessionManager.findById(dir, thread, dir);
-    if (!file || realpathSync(dirname(file)) !== dir) throw new Incompatible('session_mismatch');
+    const file = join(dir, names[0]!);
+    if (names.length !== 1 || !lstatSync(file).isFile()) throw new Incompatible('session_mismatch');
+    // Pi discovery suppresses read errors. Read the sole candidate directly
+    // so an inaccessible file remains distinct from a different session.
     const bytes = readFileSync(file);
     if (digest(bytes) !== snapshot) throw new Incompatible('session_mismatch');
     const parsed = parseSessionEntries(bytes.toString('utf8'));

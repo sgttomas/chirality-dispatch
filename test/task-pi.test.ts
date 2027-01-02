@@ -4,6 +4,7 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +20,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
+import { Dispatch } from '../src/dispatch.ts';
+import { Ledger } from '../src/ledger.ts';
 import { directionChannel } from '../src/pi/directions.ts';
 import { execute } from '../src/pi/execute.ts';
 import { readSource } from '../src/pi/extension.ts';
@@ -526,6 +529,117 @@ test('stock Pi appends to the bound session and rechecks the actual previous tur
     next = successor(next, outcome.snapshot, 'Narrow the qualification.');
   }
 });
+
+for (const point of ['getState', 'getEntries', 'append']) {
+  test(
+    point === 'append'
+      ? 'stock Pi holds the job when the session append fails'
+      : 'stock Pi withdrawal during snapshot at ' + point,
+    {
+      timeout: 45000,
+      skip: point === 'append' && process.getuid?.() === 0,
+    },
+    async (t) => {
+      const { setup, captures } = await fixture(t, (res, n) => {
+        if (n === 1) stream(res, [{ role: 'assistant', tool_calls: [read] }], 'tool_calls');
+        else
+          stream(
+            res,
+            [{ role: 'assistant', content: n === 2 ? 'Original' : 'Late correction' }],
+            'stop',
+          );
+      });
+      const { launch } = setup();
+      const { model, effort, workspace, tools, duties, rules } = launch.brief;
+      const pair = { model, effort };
+      const ledger = new Ledger(':memory:');
+      const outcomes: TaskOutcome[] = [];
+      let terminal: string | undefined;
+      const dispatch = new Dispatch(ledger, async () => assert.fail(), 30000, 0, {
+        policy: () => ({
+          workspace,
+          tools,
+          duties,
+          rules,
+          defaults: pair,
+          permitted: [pair],
+          supported: [pair],
+        }),
+        inspect: (_, prior, snapshot) =>
+          resumeIssue({ ...prior, snapshot, workspace, sessionDir: launch.sessionDir }),
+        execute: async (task, signal, record) => {
+          const result = await execute({ ...launch, ...task }, setup().home, signal, (event) => {
+            record('event', event);
+            if (task.turn === 2 && event.kind === 'message' && event.data.role === 'assistant')
+              terminal = task.job;
+          });
+          outcomes.push(result);
+          record('worker_exit', result);
+          return { ...result, clean: true };
+        },
+      });
+      t.after(async () => {
+        await dispatch.stop();
+        ledger.close();
+      });
+      async function finish(job: string) {
+        for (let i = 0; i < 800; i++) {
+          const view = ledger.readTask('one', job);
+          if (!['accepted', 'running', 'draining', 'cleaning'].includes(view.status)) return view;
+          await delay(20);
+        }
+        assert.fail('Worker did not exit');
+      }
+      const predecessor = dispatch.submitTask('one', randomUUID(), input).job_id!;
+      assert.equal((await finish(predecessor)).status, 'completed');
+      assert.ok(outcomes[0]!.snapshot);
+      const path = join(
+        launch.sessionDir,
+        readdirSync(launch.sessionDir).find((f) => f.endsWith('.jsonl'))!,
+      );
+      const before = readFileSync(path);
+      const state = RpcClient.prototype.getState;
+      const entries = RpcClient.prototype.getEntries;
+      t.mock.method(RpcClient.prototype, 'getState', function (this: RpcClient) {
+        const pending = state.call(this);
+        if (terminal && point === 'getState') dispatch.cancelTask('one', terminal);
+        return pending;
+      });
+      t.mock.method(RpcClient.prototype, 'getEntries', async function (this: RpcClient, since?: string) {
+        const loaded = await entries.call(this, since);
+        if (terminal && point === 'getEntries') dispatch.cancelTask('one', terminal);
+        if (terminal && point === 'append') chmodSync(path, 0o400);
+        return loaded;
+      });
+      const job = dispatch.followTask(
+        'one',
+        randomUUID(),
+        { brief: 'Correct.' },
+        { predecessor, expected_turn: 1 },
+      ).job_id!;
+      const done = await finish(job);
+      assert.equal(terminal, job);
+      const failedWrite = point === 'append';
+      assert.equal(done.status, failedWrite ? 'unknown' : 'cancelled');
+      if (failedWrite) {
+        assert.equal(done.reason, 'reconcile_locally');
+        assert.equal(dispatch.submitTask('one', randomUUID(), input).status, 'busy');
+      }
+      assert.deepEqual(ledger.taskResult('one', job), {
+        origin: 'worker',
+        answer: 'Late correction',
+        complete: false,
+        stop: failedWrite ? 'stop' : 'aborted',
+      });
+      assert.equal(outcomes[1]!.snapshot, undefined);
+      assert.equal(outcomes[1]!.failure, failedWrite ? 'unconfirmed' : 'worker_error');
+      assert.ok(readFileSync(path).equals(before));
+      assert.equal(ledger.taskResult('one', predecessor)?.answer, 'Original');
+      assert.equal(captures.length, 3);
+      assert.equal(ledger.taskHistory('one', job).filter((e) => e.kind === 'operation').length, 0);
+    },
+  );
+}
 
 test('resume checks current settings and the bound source again before prompting', async (t) => {
   const { setup, captures, root, workspace } = await fixture(t, (res) =>

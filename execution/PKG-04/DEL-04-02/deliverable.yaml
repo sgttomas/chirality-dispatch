@@ -4,6 +4,7 @@ code_paths:
   - src/dispatch.ts
   - src/ledger.ts
   - src/journal/continuation.ts
+  - src/journal/effects.ts
   - src/journal/tasks.ts
   - src/pi/execute.ts
   - src/pi/extension.ts
