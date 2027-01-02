@@ -19,12 +19,16 @@ The [first read-only TASK](docs/first-return.md) uses an opt-in project
 connection to send a plain brief, find its thread and retrieve the complete
 worker answer. [Thread reads](docs/first-return.md#find-and-read-a-task)
 include ordered events and changes since a previous read.
+[Waiting](docs/first-return.md#wait-for-a-question-or-completion) lets
+each caller observe questions, progress and completion across disconnects.
 [Active directions](docs/first-return.md#direct-an-active-task) let another
 caller on the same connection answer a question, steer the current job
 or request withdrawal and check what reached the worker.
 [A follow-up](docs/first-return.md#continue-a-completed-task) gets a new job
 in the same thread after Dispatch verifies the journal and the saved Pi
 session. Each job keeps its own answer.
+[Cold recovery](docs/first-return.md#resume-with-a-cold-provider)
+preserves evidence across provider restarts and records Pi compaction.
 [Revisioned materials](docs/first-return.md#use-revisioned-materials)
 let the worker check local passages and ask for missing inputs.
 [Examine a correction](docs/first-return.md#examine-a-correction) to compare

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as https } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,7 @@ import { Dispatch } from '../src/dispatch.ts';
 import { hash, listener } from '../src/http.ts';
 import { Ledger, type View } from '../src/ledger.ts';
 import { piExecutor } from '../src/worker.ts';
+import { certificate } from './certificate.ts';
 import { full, legacyDatabase, narrowed, proofTools, rechecked, saved } from './legacy.ts';
 
 function temporary(t: TestContext) {
@@ -86,37 +87,6 @@ test('pre-review database retains exact evidence, scoped retries and the stored 
     db.close();
   }
 });
-
-function certificate(root: string) {
-  const cert = join(root, 'cert.pem'),
-    key = join(root, 'key.pem');
-  const config =
-    '[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n';
-  const file = join(root, 'openssl.cnf');
-  writeFileSync(file, config);
-  execFileSync(
-    'openssl',
-    [
-      'req',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-days',
-      '1',
-      '-config',
-      file,
-      '-subj',
-      '/CN=localhost',
-      '-keyout',
-      key,
-      '-out',
-      cert,
-    ],
-    { stdio: 'pipe' },
-  );
-  return { cert: readFileSync(cert, 'utf8'), key: readFileSync(key) };
-}
 
 async function proofClient(root: string, url: string, token: string, stdio: boolean) {
   const file = join(root, randomUUID());

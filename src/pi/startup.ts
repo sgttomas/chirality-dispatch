@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { RpcClient } from '@earendil-works/pi-coding-agent';
+import { DEFAULT_COMPACTION_SETTINGS, RpcClient } from '@earendil-works/pi-coding-agent';
 import { compat, fallback, identity, stage, verifyLoaded } from './resume.ts';
 import { Incompatible, latestLaunch } from './session.ts';
 import { validateEndpoint } from '../activity.ts';
@@ -55,7 +55,9 @@ export function prepare(launch: TaskLaunch, home: string) {
   };
   const settings = {
     retry: { enabled: false, provider: { maxRetries: 0 } },
-    compaction: { enabled: false },
+    // Only a verified resume can request manual compaction. Give its
+    // extension the complete prior turn even on small-context models.
+    compaction: launch.resume ? { enabled: false, keepRecentTokens: 0 } : { enabled: false },
     cacheWarming: 'off',
   };
   writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: { local: provider } }), {
@@ -165,7 +167,12 @@ export async function verify(
     throw new Incompatible('materials_changed');
   if (settings.agentRetry !== false) throw new Incompatible('agent_retry_changed');
   if (settings.providerRetries !== 0) throw new Incompatible('provider_retry_changed');
-  if (state.autoCompactionEnabled || settings.compaction !== false)
+  if (
+    state.autoCompactionEnabled ||
+    settings.compaction !== false ||
+    settings.reserveTokens !== DEFAULT_COMPACTION_SETTINGS.reserveTokens ||
+    settings.keepRecentTokens !== (launch.resume ? 0 : DEFAULT_COMPACTION_SETTINGS.keepRecentTokens)
+  )
     throw new Incompatible('compaction_changed');
   if (settings.warming !== 'off') throw new Incompatible('warming_changed');
   return {

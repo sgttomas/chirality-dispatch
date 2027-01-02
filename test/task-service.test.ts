@@ -37,6 +37,7 @@ const taskTools = [
   'start_task',
   'task_result',
   'task_status',
+  'wait_task',
 ];
 
 async function fixture(t: TestContext, execute: ExecuteTask) {
@@ -159,8 +160,19 @@ test(
     );
     assert.equal((await shared.raw('task_status', { ...taskId, request: start })).isError, true);
     assert.equal((await shared.raw('task_status', {})).isError, true);
+    for (const invalid of [
+      {},
+      { job_id: 'invalid' },
+      { ...taskId, timeout_ms: -1 },
+      { ...taskId, timeout_ms: 0.5 },
+      { ...taskId, timeout_ms: 25001 },
+      { ...taskId, until: 'answer' },
+      { ...taskId, position: 1 },
+    ])
+      assert.equal((await shared.raw('wait_task', invalid)).isError, true);
     const taskCalls = (id: Record<string, unknown>) => ({
       task_status: id,
+      wait_task: id,
       task_result: id,
       examine_task: id,
       cancel_task: id,
@@ -227,6 +239,7 @@ test(
       start_task: { ...start, project: 'other', client: 'other' },
       follow_up_task: { ...taskCalls(taskId).follow_up_task, scope: 'foreign' },
       task_status: { ...taskId, scope: 'foreign' },
+      wait_task: { ...taskId, scope: 'foreign' },
       examine_task: { ...taskId, scope: 'foreign' },
       direct_task: {
         ...taskId,

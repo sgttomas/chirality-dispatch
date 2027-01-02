@@ -1,5 +1,25 @@
 id: DEL-05-01
 name: Prefix and recovery
+code_paths:
+  - src/pi/compaction.ts
+  - src/pi/execute.ts
+  - src/pi/extension.ts
+  - src/pi/startup.ts
+  - src/pi/resume.ts
+  - src/pi/session.ts
+  - src/pi/directions.ts
+  - src/pi/materials.ts
+  - docs/first-return.md
+checks:
+  - test/prefix.test.ts
+  - test/compaction.test.ts
+  - test/continuation.test.ts
+  - test/continuation-guards.test.ts
+  - test/task-pi.test.ts
+  - test/pi-effects.test.ts
+  - test/interactive.test.ts
+  - test/pi.test.ts
+  - test/materials.test.ts
 needs:
   - from: DEL-01-05
     condition: "Use the selected method, ordered project tools and intended rules as a stable starting context, with an explicit material change for the negative case."

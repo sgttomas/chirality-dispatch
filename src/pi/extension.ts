@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { taskInput } from '../brief/index.ts';
 import { readSource, readMaterial } from './materials.ts';
 import { registerAsk } from './directions.ts';
+import { checkpoint } from './compaction.ts';
 import { requestStarted, requestReceived } from '../inference/receipts.ts';
 
 export { readSource };
@@ -37,8 +38,28 @@ export default function taskTools(pi: ExtensionAPI) {
       agentRetry: settings.getRetryEnabled(),
       providerRetries: settings.getProviderRetrySettings().maxRetries,
       compaction: settings.getCompactionEnabled(),
+      keepRecentTokens: settings.getCompactionKeepRecentTokens(ctx.model),
+      reserveTokens: settings.getCompactionReserveTokens(ctx.model),
       warming: settings.getCacheWarmingMode(),
     });
+  });
+  pi.on('session_before_compact', (e) => {
+    if (e.reason !== 'manual') return;
+    // Do not fall through to Pi's separate summarizer inference on failure.
+    try {
+      const marker = e.branchEntries.at(-1);
+      if (marker?.type === 'custom' && marker.customType === 'dispatch-session')
+        return {
+          compaction: {
+            firstKeptEntryId: marker.id,
+            tokensBefore: e.preparation.tokensBefore,
+            summary: checkpoint(e.branchEntries),
+          },
+        };
+    } catch {
+      // An unsupported transcript cannot be safely condensed.
+    }
+    return { cancel: true };
   });
   pi.on('before_agent_start', (e) => {
     e.systemPromptOptions.forceSystemPrompt = process.env.DISPATCH_ROLE!;

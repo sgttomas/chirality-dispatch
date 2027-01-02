@@ -1,12 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { examine } from '../threads/examine.ts';
-import { taskViews } from '../threads/result.ts';
+import { progressView, taskViews } from '../threads/result.ts';
 import { threadViews, type SessionSource } from '../threads/read.ts';
 import type { Dispatch } from '../dispatch.ts';
 import {
   submission,
   followSubmission,
   taskJob,
+  waitRequest,
+  waitDescription,
   statusRequest,
   resultRequest,
   findRequest,
@@ -16,10 +18,10 @@ import {
   examineDescription,
 } from './protocol.ts';
 
-function respond(call: () => object) {
+async function respond(call: () => object) {
   let result: object;
   try {
-    result = call();
+    result = await call();
   } catch {
     result = { status: 'unavailable' };
   }
@@ -29,7 +31,12 @@ function respond(call: () => object) {
   };
 }
 
-export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSource) {
+export function taskTools(
+  dispatch: Dispatch,
+  scope: string,
+  source?: SessionSource,
+  disconnected?: AbortSignal,
+) {
   const server = new McpServer({ name: 'chirality-dispatch-task', version: '1.0.0' });
   const views = taskViews(dispatch.ledger, scope);
   const threads = threadViews(dispatch.ledger, scope, source, (job) =>
@@ -106,6 +113,15 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
       }),
   );
   server.registerTool(
+    'wait_task',
+    { description: waitDescription, inputSchema: waitRequest, annotations: { readOnlyHint: true } },
+    (input, { mcpReq }) =>
+      respond(async () => {
+        const signal = disconnected ? AbortSignal.any([mcpReq.signal, disconnected]) : mcpReq.signal;
+        return progressView(await dispatch.waitTask(scope, input, signal));
+      }),
+  );
+  server.registerTool(
     'task_result',
     {
       description:
@@ -128,7 +144,7 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
   server.registerTool(
     'cancel_task',
     {
-      description: 'Withdraw a TASK. Check status until cleanup finishes or local review is required.',
+      description: 'Withdraw a TASK. Use wait_task to observe cleanup or a request for local review.',
       inputSchema: taskJob,
     },
     ({ job_id }) => respond(() => dispatch.cancelTask(scope, job_id)),

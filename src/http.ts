@@ -124,12 +124,16 @@ export function listener(d: Dispatch, clients: Client[], publicHost?: string, so
           parts.push(part);
         }
         const input = JSON.parse(Buffer.concat(parts).toString());
-        const s = task ? taskTools(d, scopeOf(match), source) : tools(d, scopeOf(match));
+        const disconnected = new AbortController();
+        const s = task
+          ? taskTools(d, scopeOf(match), source, disconnected.signal)
+          : tools(d, scopeOf(match));
         const transport = new NodeStreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
           enableJsonResponse: true,
         });
         res.once('close', () => {
+          disconnected.abort();
           void s.close().catch(() => {});
         });
         await s.connect(transport);

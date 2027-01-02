@@ -7,6 +7,17 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
   let replies = 0;
   let valid = true;
   const responses: string[] = [];
+  // Header receipts can identify work still streaming. Release also needs
+  // the corresponding assistant replies, checked separately below.
+  function matching(ids: string[] | undefined) {
+    return (
+      verified &&
+      valid &&
+      starts === responses.length &&
+      ids?.length === starts &&
+      responses.every((id, i) => id === ids[i])
+    );
+  }
   return {
     accept(e: TaskEvent) {
       if (
@@ -44,15 +55,9 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
       sequence++;
       forward(e);
     },
+    matching,
     attributed(ids: string[] | undefined) {
-      return (
-        verified &&
-        valid &&
-        starts === replies &&
-        starts === responses.length &&
-        ids?.length === starts &&
-        responses.every((id, i) => id === ids[i])
-      );
+      return starts === replies && matching(ids);
     },
   };
 }

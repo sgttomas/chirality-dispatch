@@ -1,5 +1,33 @@
 id: DEL-04-03
 name: Waiting and progress
+code_paths:
+  - src/ledger.ts
+  - src/journal/progress.ts
+  - src/worker.ts
+  - src/supervision/events.ts
+  - src/dispatch.ts
+  - src/jobs/wait.ts
+  - src/threads/result.ts
+  - src/http.ts
+  - src/service/catalogue.ts
+  - src/service/protocol.ts
+  - scripts/connection/task.ts
+  - test/certificate.ts
+  - docs/first-return.md
+checks:
+  - test/wait-progress.test.ts
+  - test/wait-transport.test.ts
+  - test/wait-resource.test.ts
+  - test/task-service.test.ts
+  - test/bridge.test.ts
+  - test/first-return.test.ts
+  - test/thread-reading.test.ts
+  - test/direction.test.ts
+  - test/direction-pi.test.ts
+  - test/effects.test.ts
+  - test/supervision.test.ts
+  - test/withdrawal.test.ts
+  - test/legacy.test.ts
 needs:
   - from: DEL-01-05
     condition: "Use the materials question and the continuing independent comparison as distinct sources of wait events."

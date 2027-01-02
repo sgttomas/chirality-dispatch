@@ -118,13 +118,14 @@ assess the handoff without manual identifiers.
 | `recover_task` | Send `{}` after a lost reply. With several attempts the bridge lists the brief, time, last recorded state and attempt reference without sending anything. Select the intended `attempt_id` from that list. Optional `expected` must match the entire original input. |
 | `find_tasks` | Search accepted work with optional `brief`, `status` and `since` filters. |
 | `read_thread` | Use a returned `thread_id` to read ordered events, optionally selecting a `kind` or a single `sequence`. |
+| `wait_task` | Wait for a question or completion on a returned `job_id`. Keep each observer's `position` to catch up after a disconnect. |
 | `task_status` | Supply the returned `job_id` for compact status, effective settings and any reason. |
 | `task_result` | Supply `job_id` for the full worker answer, `complete` and `stop`. For a constrained caller request `offset: 0`, then each returned `next` until null. Positions are UTF-16 units within that immutable answer. |
 | `examine_task` | Supply `job_id` to trace the worker’s claims to recorded material reads, quotation checks and gaps. |
 | `direct_task` | Answer, steer or stop the active turn. Check `task_status` for the current `turn`, open question and instruction dispositions. |
-| `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. During cleanup check status until resolution or `unknown`. |
+| `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. Use `wait_task` for cleanup and check any outstanding effects. |
 
-The service offers nine TASK operations. The bridge adds `recover_task`
+The service offers ten TASK operations. The bridge adds `recover_task`
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -190,6 +191,62 @@ with the original [bridge](../scripts/t3.ts). Without a `task` setting a
 client has only the proof route. Project writes, usage reporting
 and representative operating limits remain outside this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
 for native comparison, retention, compatibility and turnover.
+
+## Wait for a question or completion
+
+Ask the caller to wait, show any question and bring back the complete
+answer and checks. The caller takes the job reference from the receipt,
+`recover_task` or `find_tasks`. Use the project bridge, for example
+
+```json
+{"job_id":"<returned UUID>","until":"input_or_completion","timeout_ms":20000}
+```
+
+The example uses both defaults. A wait observes one job and turn. It
+does not start work, send a direction, reserve a worker or extend a
+deadline. Each caller keeps its own position. After a disconnect, supply
+the last returned `position` for this job. With no position the summary
+starts at submission. A follow-up has a new job and needs its own position.
+A foreign or proof job gives `not_found`. A position from another job or
+operation gives `invalid_position`.
+
+| `wait` | Caller action |
+| --- | --- |
+| `question` | Show the open question and expiry. Use [direct_task](#direct-an-active-task) for the answer, then resume waiting. |
+| `terminal` | Use the arguments in `details` with `task_result`, `examine_task` and `read_thread`. Return the exact answer when present. Report completeness, checks, gaps, reason and outstanding effects. |
+| `changed` | Inspect the new activity. A question can have appeared and closed between observations. Only an open question can take an answer. |
+| `timeout` | The wait ended. If asked to keep waiting, the caller repeats the wait with the new position without asking the person to poll or resubmitting work. |
+
+Set `timeout_ms` from 0 for an immediate snapshot to 25000 per call.
+A transport timeout can lose the response. Reuse the last position
+received. Set `until` to `completion` when another caller handles questions.
+Set it to `change` to return on any new journal activity, even in the same
+state. The first such call without a position returns immediately.
+The terminal state always takes precedence.
+
+- `status` distinguishes queued, accepted, running, waiting, draining,
+  cleaning and terminal states. `changes` lists up to 32 recent state
+  transitions in order. Repeated activity in one state advances the
+  position. Check `changes_truncated`, `question_state` and `history`.
+  Use `read_thread` with its own cursor for the ordered evidence, including
+  questions and directions. The wait shows the last four direction
+  dispositions and how many it omitted. Use `task_status` for all of them.
+- `elapsed_ms` runs from submission through queueing to now or job end.
+  Unavailable timing is null. `last_activity.at` is the journal time in
+  Unix milliseconds. `through` is the thread sequence reached by this job.
+  `last_event` gives its event kind when retained.
+- `resources.observed_requests` counts this launch's requests observed
+  waiting, prefilling or generating on the selected model. A measured zero
+  means none of those requests appeared in that sample. Missing, mismatched
+  or stale observations give null. Samples live in memory for at most two
+  seconds and include the observation time `at` when known. A reading
+  cannot prove cleanup, server idleness or token usage.
+- `cleanup_pending` includes an unresolved hold. An admitted effect
+  may still settle after withdrawal. Check `late_effects_possible` and the
+  individual `effects`. Refer unknown outcomes to the local operator.
+
+Exercise independent project observers, worker activity and late effects
+on loopback with `node --test --test-concurrency=1 test/wait-*.test.ts`.
 
 ## Find and read a TASK
 
@@ -399,6 +456,7 @@ whether to start fresh with `start_task`. There is no automatic replacement.
 | `session_missing`, `session_expired`, `session_mismatch`, `session_unavailable` | The session is absent, explicitly expired, different or inaccessible. No retention period is implied. |
 | `workspace_changed`, `tools_changed`, `instructions_changed` | Workspace identity, ordered tool definitions or required instructions changed. |
 | `model_changed`, `effort_changed`, `provider_changed` | The worker selection or provider profile differs. |
+| `context_too_large` | The worker could not make a smaller checkpoint that preserved the visible evidence within its estimated input budget. |
 | `agent_retry_changed`, `provider_retry_changed`, `compaction_changed` | Pi's effective startup settings differ from the authorized profile. |
 
 Pi can create a session when given a missing identifier or path.
@@ -419,6 +477,35 @@ settings and unresolved operations on synthetic fixtures with
 ```sh
 node --test --test-concurrency=1 test/continuation*.test.ts test/bridge.test.ts test/task-pi.test.ts test/pi-effects.test.ts
 ```
+
+### Resume with a cold provider
+
+A compatible turn keeps its system instructions and ordered tool
+definitions. The new request appends to the saved Pi conversation.
+Instruction identity stays with the steering message. Changing the
+material list takes effect on the new turn. A different model, tool
+definition or role can prevent continuation.
+
+Automatic Pi compaction and retries stay disabled. On verified resume,
+Dispatch checks the last completed assistant response's recorded context
+use alongside the estimated new prompt and the output allowance. If
+prior use is unavailable, Pi keeps the full context. When space is
+short, Dispatch requests manual Pi compaction on the staged copy.
+The extension records the ordered roles, visible text, tool calls and
+results, storing identical text blocks once and omitting private thinking
+from this projection. It rebuilds from the original entries each time.
+Dispatch verifies the checkpoint and loaded messages before prompting.
+If the preserved projection cannot fit or shrink the estimated context,
+the worker refuses the turn. The journal and previous transcript remain
+available. A pending steer still requires an observed delivery.
+
+Read `kind: "compaction"` in `read_thread` for the Pi start and end events.
+The [prefix comparison](../test/prefix.test.ts) and
+[compaction comparison](../test/compaction.test.ts) use stock Pi with a
+synthetic provider. They compare ordered request bodies, corrections and
+operation counts after simulated eviction and a separate endpoint restart.
+They establish no rendered-token match, cache hit or savings. The ordinary
+interruption and hold rules still govern incomplete work.
 
 ## Direct an active TASK
 
@@ -546,7 +633,8 @@ JSON
 
 After losing a reply or reconnecting, use the same launcher with
 `{"name":"recover_task","arguments":{}}`. Never repeat `start_task` for
-recovery. The caller can use the returned job reference directly in
+recovery. Wait with `{"name":"wait_task","arguments":{"job_id":"<returned UUID>"}}`.
+The caller can use the returned job reference directly in
 `{"name":"task_result","arguments":{"job_id":"<returned UUID>"}}`.
 A command timeout or `unavailable` leaves receipt uncertain. When the
 caller host limits displayed output, follow the explicit page positions.

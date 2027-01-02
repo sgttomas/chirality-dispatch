@@ -1,5 +1,26 @@
 import type { Ledger } from '../ledger.ts';
 
+// Keep terminal details addressable without copying a long answer, checks
+// or every steering disposition into each observer response.
+export function progressView(view: ReturnType<Ledger['taskProgress']>) {
+  if (!('position' in view)) return view;
+  const { directions, ...summary } = view;
+  return {
+    ...summary,
+    ...(directions && {
+      directions: directions.slice(-4),
+      directions_omitted: Math.max(0, directions.length - 4),
+    }),
+    ...(view.terminal && {
+      details: {
+        task_result: { job_id: view.job_id },
+        examine_task: { job_id: view.job_id },
+        read_thread: { thread_id: view.thread_id },
+      },
+    }),
+  };
+}
+
 export function taskViews(ledger: Ledger, scope: string) {
   function status(id: string) {
     return ledger.readTask(scope, id);
