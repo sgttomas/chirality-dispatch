@@ -1,5 +1,26 @@
 id: DEL-06-03
 name: Caller transition
+code_paths:
+  - docs/caller-transition.md
+  - docs/operations.md
+  - test/usage-transport.test.ts
+checks:
+  - test/usage-transport.test.ts
+  - test/legacy.test.ts
+  - test/task-service.test.ts
+  - test/bridge.test.ts
+  - test/mcp.test.ts
+  - test/interactive.test.ts
+  - test/first-return.test.ts
+  - test/restart.test.ts
+  - test/evidence.test.ts
+  - test/reconciliation.test.ts
+  - test/history.test.ts
+  - test/task-usage.test.ts
+  - test/task-pi.test.ts
+  - test/continuation-guards.test.ts
+  - test/wait-transport.test.ts
+  - test/direction-pi.test.ts
 needs:
   - from: DEL-05-03
     condition: "The final usage view preserves selective inspection and per-attempt details across the scoped connection alongside earlier operations."

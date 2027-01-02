@@ -35,6 +35,9 @@ let the worker check local passages and ask for missing inputs.
 both contributions with the recorded reads and see which checks are missing.
 [Evidence inspection and reconciliation](docs/operations.md#inspect-and-reconcile-on-the-mac)
 remain local operator commands.
+The [caller compatibility matrix](docs/caller-transition.md) compares
+the proof and project registrations on one service, including recovery
+and earlier evidence. Installed consumers remain unverified under Q4.
 [Tool effect tests](docs/first-return.md#synthetic-tool-effects) use a
 separate synthetic writer available only to the test harness.
 Run `node --test test/first-return.test.ts` after the locked install to
