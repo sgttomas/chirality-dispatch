@@ -34,7 +34,8 @@ let the worker check local passages and ask for missing inputs.
 [Examine a correction](docs/first-return.md#examine-a-correction) to compare
 both contributions with the recorded reads and see which checks are missing.
 [Evidence inspection and reconciliation](docs/operations.md#inspect-and-reconcile-on-the-mac)
-remain local operator commands.
+remain local operator commands. The [turnover checklist](docs/operator-turnover.md)
+covers reduced capacity, interruption and disposable rollback.
 The [caller compatibility matrix](docs/caller-transition.md) compares
 the proof and project registrations on one service, including recovery
 and earlier evidence. Installed consumers remain unverified under Q4.

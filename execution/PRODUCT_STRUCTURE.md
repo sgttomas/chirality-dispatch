@@ -90,7 +90,8 @@ and [project exercise](../scripts/projects.ts) use the
 [read-only journal reader](../src/journal/evidence.ts). It preserves
 legacy proof projections and supplies admission order, claim times,
 holds and cleanup evidence. The activation check rejects a direct SQLite
-import from any of those scripts. Operator turnover remains DEL-06-04.
+import from any of those scripts. The [turnover checklist](../docs/operator-turnover.md)
+uses the reader and scoped caller records for the disposable comparison.
 
 ## Interface Register
 

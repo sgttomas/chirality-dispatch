@@ -1,5 +1,20 @@
 id: DEL-06-04
 name: Operator turnover
+code_paths:
+  - docs/operator-turnover.md
+  - docs/operations.md
+  - test/turnover-capacity.test.ts
+  - test/turnover-restore.test.ts
+checks:
+  - test/turnover-capacity.test.ts
+  - test/turnover-restore.test.ts
+  - test/admission.test.ts
+  - test/restart.test.ts
+  - test/withdrawal.test.ts
+  - test/reconciliation.test.ts
+  - test/legacy.test.ts
+  - test/usage-transport.test.ts
+  - test/first-return.test.ts
 needs:
   - from: DEL-01-04
     condition: "The caller registration example binds the correct scoped endpoint and supports recovery without exposing credentials."
