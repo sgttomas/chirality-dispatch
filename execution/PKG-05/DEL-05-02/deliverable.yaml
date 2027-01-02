@@ -1,5 +1,29 @@
 id: DEL-05-02
 name: Request observations
+code_paths:
+  - src/inference/measurements.ts
+  - src/inference/usage.ts
+  - src/pi/extension.ts
+  - src/pi/protocol.ts
+  - src/pi/execute.ts
+  - src/supervision/events.ts
+  - src/worker.ts
+  - src/journal/tasks.ts
+  - test/request-retry-control.ts
+checks:
+  - test/usage.test.ts
+  - test/request-journal.test.ts
+  - test/request-retries.test.ts
+  - test/task-pi.test.ts
+  - test/supervision.test.ts
+  - test/wait-resource.test.ts
+  - test/wait-transport.test.ts
+  - test/direction-pi.test.ts
+  - test/first-return.test.ts
+  - test/compaction.test.ts
+  - test/prefix.test.ts
+  - test/pi.test.ts
+  - test/interactive.test.ts
 needs:
   - from: DEL-02-03
     condition: "Retain the attribution and pressure observations and the independent server count, including a lost header, so usage cannot stand in for cleanup."

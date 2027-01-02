@@ -1,3 +1,4 @@
+import { measurement } from '../inference/measurements.ts';
 import type { TaskEvent, TaskLaunch } from '../pi/protocol.ts';
 
 export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => void) {
@@ -5,6 +6,8 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
     verified = false;
   let starts = 0;
   let replies = 0;
+  let requests = 0;
+  let open = false;
   let valid = true;
   const responses: string[] = [];
   // Header receipts can identify work still streaming. Release also needs
@@ -43,6 +46,24 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
         verified = true;
       } else if (!verified && e.kind !== 'error') throw Error('Unverified worker');
       if (e.kind === 'message' && e.data.role === 'assistant') replies++;
+      if (e.kind === 'measurement') {
+        const data = measurement.parse(e.data);
+        if (e.origin !== 'provider' || data.model !== input.model || data.invocation !== starts)
+          throw Error('Unattributed measurement');
+        if (data.phase === 'request') {
+          if (open || data.attempt !== requests + 1) throw Error('Out of order request');
+          requests++;
+          open = true;
+          // A retry missed by the payload hook rules out scoped release.
+          // Neither counts nor timing can provide a missing receipt.
+          if (requests !== starts) valid = false;
+        } else if (data.phase === 'result') {
+          if (!open || data.attempt !== requests) throw Error('Unpaired request result');
+          if (data.status === 200 && (data.requestId ?? '') !== responses.at(-1))
+            throw Error('Mismatched request receipt');
+          open = false;
+        }
+      }
       if (e.kind === 'attempt') {
         if (e.data.phase === 'start') {
           valid &&= responses.length === starts && e.data.attempt === starts + 1;
@@ -54,6 +75,21 @@ export function taskEvents(input: TaskLaunch, forward: (event: TaskEvent) => voi
       }
       sequence++;
       forward(e);
+    },
+    interrupted() {
+      if (!open) return;
+      open = false;
+      const { job, thread, turn, launch, model } = input;
+      forward({
+        job,
+        thread,
+        turn,
+        launch,
+        sequence: ++sequence,
+        origin: 'provider',
+        kind: 'measurement',
+        data: { phase: 'gap', gap: 'missing_result', model, invocation: starts, attempt: requests },
+      });
     },
     matching,
     attributed(ids: string[] | undefined) {

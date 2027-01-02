@@ -405,13 +405,17 @@ test(
         'session',
         'message',
         'attempt',
+        'measurement',
         'attempt',
+        'measurement',
         'message',
         'tool_call',
         'operation',
         'tool_result',
         'attempt',
+        'measurement',
         'attempt',
+        'measurement',
         'message',
       ],
     );
@@ -436,6 +440,21 @@ test(
         [e.job, e.thread, e.turn, e.launch, e.sequence],
         [job.job, job.thread, job.turn, job.launch, index + 1],
       );
+    }
+    // A plausible report from a different request is still unusable.
+    const report = events[5]!;
+    assert.ok(report.kind === 'measurement' && report.data.phase === 'result');
+    const prefix = events.slice(0, 5);
+    for (const changed of [
+      { model: 'other' },
+      { attempt: 2 },
+      { invocation: 2 },
+      { requestId: randomUUID() },
+    ]) {
+      const invalid = taskEvents(job, () => {});
+      for (const e of prefix) invalid.accept(e);
+      assert.throws(() => invalid.accept({ ...report, data: { ...report.data, ...changed } }));
+      assert.equal(invalid.attributed(attempts), false);
     }
     const forwarded: TaskEvent[] = [];
     const relay = taskEvents(job, (e) => forwarded.push(e));
@@ -513,5 +532,61 @@ test(
     assert.equal(result.proof, 'requests');
     assert.equal(result.stop, 'aborted');
     assert.throws(() => process.kill(-pid, 0), { code: 'ESRCH' });
+  },
+);
+
+test(
+  'a killed TASK leaves an explicit request gap before worker exit',
+  { timeout: 20000 },
+  async (t) => {
+    const id = randomUUID();
+    let calls = 0;
+    const local = await serve(t, async (req, res) => {
+      if (req.url === '/api/status') return status(res, 0);
+      if (req.url === '/admin/api/activity') return reply(res, [activity([id])]);
+      assert.equal(req.url, '/v1/chat/completions');
+      for await (const _ of req) {
+      }
+      calls++;
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': id });
+      res.write(': open\n\n');
+    });
+    const task = assignment(local, scratch(t));
+    const events: TaskEvent[] = [];
+    let pid = 0;
+    const outcome = await taskExecutor(local, scratch(t))(
+      task,
+      AbortSignal.timeout(15000),
+      (kind, detail) => {
+        if (kind === 'launch') pid = (detail as { pid: number }).pid;
+        if (kind === 'event') {
+          const event = detail as TaskEvent;
+          events.push(event);
+          if (event.kind === 'attempt' && event.data.phase === 'response') {
+            assert.equal(event.data.requestId, id);
+            assert.ok(pid > 1);
+            process.kill(-pid, 'SIGKILL');
+          }
+        }
+        if (kind === 'worker_exit') assert.equal(events.at(-1)?.kind, 'measurement');
+      },
+    );
+    assert.equal(calls, 1);
+    assert.equal(outcome.failure, 'unconfirmed');
+    assert.equal(outcome.proof, 'idle');
+    const rows = events.filter((e) => e.kind === 'measurement');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.data.phase, 'request');
+    assert.deepEqual(rows[1]!.data, {
+      phase: 'gap',
+      gap: 'missing_result',
+      invocation: 1,
+      attempt: 1,
+      model: task.model,
+    });
+    assert.deepEqual(
+      events.map((e) => e.sequence),
+      events.map((_, i) => i + 1),
+    );
   },
 );

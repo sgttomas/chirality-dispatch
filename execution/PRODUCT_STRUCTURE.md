@@ -118,7 +118,7 @@ that Dispatch uses.
 | IF-10 | MOD-06 | in-process | Ordered event append and scoped read | Enforce client, project and record kind even for exact IDs. Carry thread, job, turn, sequence, origin and typed events for tools, effects, compaction and inference attempts. Retain original answer, completeness and tool and source references. | DEL-03-01 | free | exists | Compaction never rewrites this record. |
 | IF-11 | MOD-06 | in-process | Operation receipt and reconciliation | Key by job, turn and operation. Commit admission before grant and preserve independent receipts even after cancellation. | DEL-02-05 | free | exists | Unresolved effects keep the hold. Local resolution and release are separate. |
 | IF-12 | MOD-07 | in-process | Model activity and cleanup observations | Bind observations to the effective model and launch. Missing identity needs independent evidence. | DEL-02-03 | free | exists | Includes pressure availability. |
-| IF-13 | MOD-07 | in-process | Per-attempt measurement | Preserve presence and units. Fresh equals total less cached. Time request to first generated token, excluding queue. | DEL-05-02 | free | accepted | Never infer availability from a default zero. |
+| IF-13 | MOD-07 | in-process | Per-attempt measurement | Preserve presence and units. Fresh equals total less cached. Time request to first generated token, excluding queue. | DEL-05-02 | free | exists | [Synthetic request comparison](../test/request-journal.test.ts). Keep unavailable readings distinct from zero. Q5 remains open. |
 | IF-29 | MOD-07 | stored format | Per-launch inference receipt stream between extension and supervisor | Pair start records with distinct request IDs. Missing, partial or duplicate evidence cannot authorize release. | [DEL-02-03 shared receipt format](../src/inference/receipts.ts) | free | exists | [Proof](../src/lookup.ts) and [TASK](../src/pi/extension.ts) write the E1 requests stream. [Supervision](../src/worker.ts) reads it and checks attribution before [release](../src/supervision/drain.ts). |
 | IF-35 | MOD-07 | command line | macOS pressure probe via `sysctl -n kern.memorystatus_vm_pressure_level` | Bound the command wait. Distinguish a supported pressure reading from failure, malformed output and stale data. Unavailable evidence cannot justify increased admission or release. | DEL-02-03 | in step | exists | Follow the host command contract. Supply availability through IF-12. |
 | IF-34 | MOD-08 | stored format | Private Pi startup files `models.json` and `settings.json` | Bind the local provider, endpoint, model, effort mapping and limits to the authorized launch. Keep the credential by reference. Check effective agent retry, provider retry and compaction settings independently, including overrides. | DEL-01-02 | in step | exists | Follow the selected stock Pi settings and model schemas. Check again on resume. |
@@ -216,6 +216,13 @@ for per-launch activity samples. The journal stores no observer state.
 Progress samples cannot authorize release. The
 [Pi adapter](PKG-05/DEL-05-01/deliverable.yaml) verifies the effective
 compaction settings and the loaded context before continuing.
+
+The [request observations](PKG-05/DEL-05-02/deliverable.yaml) also
+extend MOD-06's existing event vocabulary with `measurement`. The
+[adapter](../src/inference/measurements.ts) distinguishes the HTTP
+attempt within a launch from the Pi invocation that can span retries.
+MOD-09 can reject conflicting attribution. Usage supplies no proof of
+release. The existing receipt format and caller operations are unchanged.
 
 ### Contended Modules
 
