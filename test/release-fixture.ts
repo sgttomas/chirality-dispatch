@@ -23,7 +23,7 @@ export async function exitedLaunch(ledger: Ledger, job: string, scope?: string):
         model: task.brief.model,
         effort: task.brief.effort,
       }
-    : { mode: ledger.order(job).mode, model: 'synthetic' };
+    : { mode: ledger.order(job).mode, model: ledger.recordedModel(job) };
   ledger.event(job, 'launch', { pid, pi: '1.12.0', ...detail });
   await once(worker, 'close');
   assert.equal(worker.exitCode, 0);

@@ -187,6 +187,9 @@ export class Ledger {
   searchTasks(scope: string, query: TaskSearch) {
     return this.tasks.search(scope, query);
   }
+  threadHistory(scope: string, thread: string) {
+    return this.tasks.threadMetadata(scope, thread)?.history;
+  }
   threadEntries(scope: string, query: ThreadRead) {
     return this.tasks.entries(scope, query);
   }
@@ -286,9 +289,12 @@ export class Ledger {
       .get()!;
     return Number(held) - unsent < Math.min(this.ceiling(), Number(workers));
   }
+  recordedModel(id: string) {
+    return this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id)?.model;
+  }
   proofModelMatches(id: string) {
-    const row = this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id);
-    return !row || row.model === this.admission.proofModel();
+    const model = this.recordedModel(id);
+    return model === undefined || model === this.admission.proofModel();
   }
   order(id: string): Order {
     const row = this.db.prepare('SELECT input FROM jobs WHERE id=?').get(id)!;

@@ -70,6 +70,7 @@ export function examine(ledger: Ledger, scope: string, id: string) {
   const receipt = ledger.readTask(scope, id);
   const saved = ledger.taskResult(scope, id);
   const worker = workerReport(saved?.answer);
+  const history = ledger.threadHistory(scope, task.thread) ?? 'missing';
   const events = ledger.taskHistory(scope, id);
   const current = materialRecord(task, events);
   const turns = new Map([[task.turn, current]]);
@@ -122,7 +123,9 @@ export function examine(ledger: Ledger, scope: string, id: string) {
     job_status: receipt.status,
     reason: receipt.reason,
     complete: saved?.complete ?? false,
-    partial: !saved?.complete || current.gaps.length > 0 || !!worker?.gaps.length,
+    history,
+    partial:
+      history === 'missing' || !saved?.complete || current.gaps.length > 0 || !!worker?.gaps.length,
     ...(review ? { action: 'reconcile_locally' } : {}),
     worker: worker ?? { format: 'unstructured' },
     files: inventory(current, turns.get(task.turn - 1)),

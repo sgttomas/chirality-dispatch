@@ -269,8 +269,7 @@ export class Tasks {
       );
     return { snapshot: String(fence.token), rows };
   }
-  entries(scope: string, query: ThreadRead) {
-    const { thread_id, after, sequence, kind, limit } = query;
+  threadMetadata(scope: string, thread_id: string) {
     const row = this.db
       .prepare(
         `
@@ -284,6 +283,19 @@ export class Tasks {
       .get(scope, thread_id);
     if (!row) return;
     const through = Number(row.through);
+    const missing = through !== row.retained || (!through && row.status === 'completed');
+    return {
+      job: String(row.job),
+      turn: Number(row.turn),
+      workspace: String(row.workspace),
+      through,
+      history: missing ? 'missing' : through ? 'present' : 'empty',
+    };
+  }
+  entries(scope: string, query: ThreadRead) {
+    const { thread_id, after, sequence, kind, limit } = query;
+    const metadata = this.threadMetadata(scope, thread_id);
+    if (!metadata) return;
     const rows = this.db
       .prepare(
         `
@@ -297,21 +309,14 @@ export class Tasks {
         scope,
         thread_id,
         after,
-        through,
+        metadata.through,
         sequence ?? null,
         sequence ?? null,
         kind ?? null,
         kind ?? null,
         limit + 1,
       );
-    return {
-      job: String(row.job),
-      turn: Number(row.turn),
-      workspace: String(row.workspace),
-      through,
-      rows,
-      missing: through !== row.retained || (!through && row.status === 'completed'),
-    };
+    return { ...metadata, rows };
   }
   // Worker IPC has its own sequence. Merge it with caller events under the
   // same write lock so readers always see one contiguous journal sequence.

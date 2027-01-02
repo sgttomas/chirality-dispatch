@@ -32,7 +32,8 @@ test(
     await once(server, 'listening');
     const addr = server.address();
     assert.ok(addr && typeof addr === 'object');
-    const ledger = new Ledger(':memory:', { workers: 2, queue: 4 });
+    const ledger = new Ledger(':memory:');
+    ledger.configure({ workers: 2, queue: 4 }, 'demo');
     const execute = piExecutor({
       baseUrl: 'http://127.0.0.1:' + addr.port + '/v1',
       apiKey: 'test',

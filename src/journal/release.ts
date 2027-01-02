@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { recordedTurn } from './proof.ts';
+import { proofLaunch, proofMode, recordedTurn, simulationMatches } from './proof.ts';
 import { effectCall, effectSummary, type EffectCall, type Receipt } from './effects.ts';
 
 // The journal knows which launch to check. Only the local operator supplies
@@ -71,21 +71,15 @@ export function consistentEffects(db: DatabaseSync, job: string) {
   return !grants.size;
 }
 
-const proofMode = z.enum(['inline', 'lookup', 'review']);
 const proofInput = z.object({ order: z.object({ mode: proofMode }) });
-const launch = z.looseObject({
-  pid: z.int().min(2).max(0x7fffffff),
-  mode: z.union([proofMode, z.literal('task')]),
-  pi: z.string().regex(/\S/),
-  model: z.string().regex(/\S/),
-});
+const launch = proofLaunch.extend({ mode: z.union([proofMode, z.literal('task')]) });
 
 export function releaseTarget(db: DatabaseSync, job: string) {
   const rows = db
     .prepare(
       `SELECT j.scope,j.status,j.evidence_id,j.input,t.version,t.thread,t.turn,t.launch,t.effort,m.model,
     e.seq,e.detail,(SELECT max(seq) FROM events WHERE job=j.id) AS through,
-    p.data AS review,(SELECT count(*) FROM events WHERE job=j.id AND kind='effect_admitted') AS simulated
+    p.data AS review
     FROM jobs j JOIN events e ON e.job=j.id AND e.kind='launch'
     LEFT JOIN task_jobs t ON t.job=j.id LEFT JOIN job_models m ON m.job=j.id
     LEFT JOIN turns p ON p.job=j.id
@@ -108,22 +102,21 @@ export function releaseTarget(db: DatabaseSync, job: string) {
       detail.model !== record.model
     )
       return;
-  } else if (proofInput.safeParse(parse(record.input)).data?.order.mode !== detail.mode) return;
-  // A marker's absence is conclusive only for a known simulated admission.
-  if (detail.mode === 'review') {
-    const turn = recordedTurn(db, String(record.scope), job, record.review);
-    const marker = !!db.prepare('SELECT 1 FROM mock_register WHERE job=?').get(job);
-    if (
-      !turn ||
-      turn.effect === 'in_flight' ||
-      (turn.effect !== 'unknown' && marker !== (turn.effect === 'applied')) ||
-      record.simulated !== Number(!!turn.effect && turn.effect !== 'not_started')
-    )
-      return;
-  } else if (record.review !== null || record.simulated !== 0) return;
+  } else if (
+    proofInput.safeParse(parse(record.input)).data?.order.mode !== detail.mode ||
+    (record.model !== null && record.model !== detail.model)
+  )
+    return;
+  const turn =
+    detail.mode === 'review' ? recordedTurn(db, String(record.scope), job, record.review) : undefined;
+  if (detail.mode === 'review' ? !turn || turn.effect === 'in_flight' : record.review !== null) return;
+  const marker = !!db.prepare('SELECT 1 FROM mock_register WHERE job=?').get(job);
+  if (!simulationMatches(db, job, turn, marker, true)) return;
   if (!consistentEffects(db, job)) return;
   return {
     pid: detail.pid,
+    model: record.model,
+    marker,
     sequence: record.seq,
     detail: record.detail,
     review: record.review,

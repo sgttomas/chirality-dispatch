@@ -299,9 +299,12 @@ Dispatch validates the declaration. It has no independent method registry.
 
 Use `examine_task` with the original `job_id` and then the correction's
 `job_id`. Each view belongs to one turn. The `predecessor` identifies the
-previous contribution. Use `task_result` for the full wording. Plain answers
-remain readable. For automatic quotation checks ask for a JSON answer of
-this form, with all three arrays present.
+previous contribution. Both `examine_task` and `read_thread` report `history`
+for the whole thread. A missing event makes the examination `partial`, even
+when a follow-up used earlier material without a new read. The retained
+answer can still be `complete`. Use `task_result` for its full wording.
+Plain answers remain readable. For automatic quotation checks ask for a
+JSON answer of this form, with all three arrays present.
 
 ```json
 {

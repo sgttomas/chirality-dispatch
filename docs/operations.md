@@ -168,7 +168,10 @@ select the default exercise. A failed comparison exits nonzero. TASK
 answers carry no proof verdict. For these jobs inspect the recorded thread,
 turn, launch, model, effort, predecessor and individual effects. A claim,
 when available, gives queue order and times. Earlier records can lack
-tickets or turns.
+tickets or turns. A cancelled follow-up that never left the queue can
+still identify its original review after a replacement takes its place.
+The reader checks the queue and cancellation records and the scoped
+parent chain. This exception applies only to local inspection.
 
 Read `session` separately. A missing local copy, uncertain lookup and a
 matching session have different meanings. An assignment without session
@@ -194,7 +197,8 @@ outstanding work before using the following local-only command.
 node scripts/reconcile.ts ../state "$JOB_ID" --confirmed-exited
 ```
 
-The command checks the exact recorded launch. Both the group and its
+The command checks the exact recorded launch. When the journal names
+a model for the job, the proof launch must match it. Both the group and its
 leader must have exited. The inference server must independently report
 zero active requests, waiting requests and loading models, including
 peers. The journal rechecks launch and receipt evidence before releasing
@@ -220,6 +224,13 @@ use the exit confirmation above when all release conditions hold.
 Do not infer an outcome from a missing ordinary receipt. Only the
 registered proof simulation can resolve an admitted marker through
 presence or absence in its own database after exit and drainage.
+The simulated writer records its result and any marker in one transaction.
+A lost receipt has an `unknown` result and a marker. An interruption
+after admission but before that transaction leaves neither. If the
+recorded action, admission, result or marker disagree, the reader reports
+`recordMatches: false` and release is refused. Preserve the evidence for
+local investigation.
+
 A cancelled job can carry an applied effect. Neither command is an MCP
 operation. No real project writer is qualified here.
 

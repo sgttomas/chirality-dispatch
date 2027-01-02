@@ -4,7 +4,7 @@ import { taskInput } from '../brief/index.ts';
 export { taskInput };
 export const taskPath = '/task/v1/mcp';
 export const examineDescription =
-  'Examine one TASK job. Read its worker claims, recorded file comparisons, quotation checks, thread references and gaps. Use task_result for the full answer and read_thread for each call and result sequence. A matched quotation alone cannot validate a finding.';
+  'Examine one TASK job. Read its worker claims, recorded file comparisons, quotation checks, thread references and gaps. Missing thread history makes the examination partial even when the saved answer is complete. Use task_result for the full answer and read_thread for each call and result sequence. A matched quotation alone cannot validate a finding.';
 export const taskJob = z.strictObject({ job_id: z.uuid() });
 export const submission = taskInput.extend({ client_request_id: z.uuid() });
 export const followInput = taskInput.extend({

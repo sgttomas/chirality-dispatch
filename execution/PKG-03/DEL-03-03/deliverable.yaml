@@ -4,6 +4,8 @@ code_paths:
   - src/brief/materials.ts
   - src/journal/materials.ts
   - src/journal/tasks.ts
+  - src/ledger.ts
+  - src/threads/read.ts
   - src/threads/examine.ts
   - src/service/catalogue.ts
   - src/service/protocol.ts

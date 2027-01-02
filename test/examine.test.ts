@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/client';
@@ -79,6 +80,7 @@ test(
       })),
       { role: 'assistant', content: JSON.stringify(answers[i]) },
     ]);
+    scripts.push({ role: 'assistant', content: 'Rely on the earlier passages.' });
     let prompts = 0;
     const provider = createServer(async (req, res) => {
       if (req.url === '/api/status')
@@ -163,7 +165,7 @@ test(
     }
     const requested = ['All dates verified', 'Compare the issue list'];
     const jobs: string[] = [];
-    async function submit(target: object, materials: typeof first) {
+    async function submit(target: object, materials?: typeof first) {
       const receipt = await call(jobs.length ? 'follow_up_task' : 'start_task', {
         ...target,
         brief: 'Check deadlines.',
@@ -243,6 +245,43 @@ test(
           else assert.equal(event.data.result.content[0].text, original);
         }
       }
+    }
+    // Omit new materials and rely on the existing scope without a new read.
+    await submit({ predecessor: jobs[1], expected_turn: 2 });
+    const job_id = jobs[2]!;
+    const saved = await call('task_result', { job_id });
+    const intact = await call('examine_task', { job_id });
+    assert.equal(saved.complete, true);
+    assert.equal(intact.partial, false);
+    const thread_id = intact.thread_id;
+    const db = new DatabaseSync(join(root, 'journal'));
+    try {
+      for (const job of [jobs[0]!, job_id]) {
+        const message = db
+          .prepare(
+            `DELETE FROM task_events WHERE job=? AND sequence=(
+              SELECT max(sequence) FROM task_events WHERE job=? AND json_extract(entry,'$.kind')='message'
+            ) RETURNING sequence,entry`,
+          )
+          .get(job, job)!;
+        assert.ok(message);
+        const incomplete = await call('examine_task', { job_id });
+        assert.equal(incomplete.partial, true);
+        assert.equal(incomplete.history, 'missing');
+        assert.equal(incomplete.complete, true);
+        assert.equal((await call('read_thread', { thread_id })).history, 'missing');
+        assert.deepEqual(await call('task_result', { job_id }), saved);
+        assert.deepEqual(examine(ledger, 'foreign', job_id), { status: 'not_found' });
+        db.prepare('INSERT INTO task_events(job,sequence,entry) VALUES (?,?,?)').run(
+          job,
+          message.sequence!,
+          message.entry!,
+        );
+        assert.deepEqual(await call('examine_task', { job_id }), intact);
+      }
+      assert.equal(intact.history, 'present');
+    } finally {
+      db.close();
     }
     assert.equal(prompts, scripts.length);
   },

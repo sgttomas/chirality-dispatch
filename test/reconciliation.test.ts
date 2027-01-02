@@ -13,6 +13,7 @@ import { releaseChecks } from '../scripts/operator/release.ts';
 import { Dispatch } from '../src/dispatch.ts';
 import { hash, listener } from '../src/http.ts';
 import { Ledger } from '../src/ledger.ts';
+import { EvidenceReader } from '../src/journal/evidence.ts';
 import { exitedLaunch } from './release-fixture.ts';
 
 const pair = { model: 'synthetic', effort: 'low' } as const;
@@ -67,6 +68,7 @@ async function fixture(t: TestContext) {
   writeFileSync(join(root, 'config.json'), JSON.stringify({ port: 49001, model: pair.model, clients }));
   const database = join(root, 'dispatch.sqlite');
   const ledger = new Ledger(database);
+  ledger.configure({ workers: 1, queue: 0 }, pair.model);
   const db = new DatabaseSync(database);
   const worker = spawn(process.execPath, ['-e', 'process.stdin.resume()'], {
     detached: true,
@@ -282,8 +284,7 @@ test('local resolution matches admitted identities, keeps evidence private and n
   }
 });
 
-test('only a proof simulation can resolve an unknown effect by marker absence', async (t) => {
-  const { ledger, db, held, pid, exit, command } = await fixture(t);
+function completedReview(ledger: Ledger) {
   const review = ledger.submit(scope, { ...order, mode: 'review' }).view.job_id!;
   assert.ok(ledger.start(review));
   ledger.ask(review);
@@ -292,6 +293,103 @@ test('only a proof simulation can resolve an unknown effect by marker absence', 
     clean: true,
     answer: '{"missing_basis":["R2"],"revision_conflicts":["R3","R4"]}',
   });
+  assert.equal(ledger.read(scope, review).status, 'completed');
+  return review;
+}
+
+for (const fault of [
+  'missing marker',
+  'contradictory result',
+  'missing result',
+  'missing admission',
+  'duplicate result',
+  'wrong action',
+  'wrong model',
+  'detached',
+  'intact',
+]) {
+  test('a simulated lost receipt must match the committed writer evidence: ' + fault, async (t) => {
+    const { ledger, db, held, pid, exit, command, settings, database } = await fixture(t);
+    const review = completedReview(ledger);
+    const job = ledger.follow(scope, review, randomUUID(), 'simulate_lost_receipt').view.job_id!;
+    assert.ok(ledger.start(job));
+    ledger.event(job, 'launch', { pid, mode: 'review', pi: '1.12.0', model: pair.model });
+    assert.ok(ledger.beginEffect(job));
+    assert.equal(ledger.resolveEffect(job), 'unknown');
+    ledger.recover();
+    await exit();
+    const writers = db.prepare("SELECT detail FROM events WHERE job=? AND kind='effect_result'");
+    assert.deepEqual(
+      writers.all(job).map((r) => r.detail),
+      ['"unknown"'],
+    );
+    assert.ok(db.prepare('SELECT 1 FROM mock_register WHERE job=?').get(job));
+    if (fault === 'missing marker') db.prepare('DELETE FROM mock_register WHERE job=?').run(job);
+    if (fault === 'contradictory result')
+      db.prepare("UPDATE events SET detail=? WHERE job=? AND kind='effect_result'").run('"failed"', job);
+    if (fault === 'missing result')
+      db.prepare("DELETE FROM events WHERE job=? AND kind='effect_result'").run(job);
+    if (fault === 'missing admission')
+      db.prepare("DELETE FROM events WHERE job=? AND kind='effect_admitted'").run(job);
+    if (fault === 'duplicate result') ledger.event(job, 'effect_result', 'unknown');
+    if (fault === 'wrong action')
+      db.prepare(
+        "UPDATE events SET detail=json_set(detail,'$.action','simulate_failure') WHERE job=? AND kind='accepted'",
+      ).run(job);
+    if (fault === 'wrong model')
+      db.prepare(
+        "UPDATE events SET detail=json_set(detail,'$.model','changed') WHERE job=? AND kind='launch'",
+      ).run(job);
+    if (fault === 'detached')
+      db.prepare("UPDATE turns SET data=json_remove(data,'$.next') WHERE job=?").run(review);
+    const before = writers.all(job);
+    const reader = new EvidenceReader(database);
+    t.after(() => reader.close());
+    const intact = fault === 'intact';
+    assert.equal(await command(job), intact);
+    assert.equal(reader.read(job).report.recordMatches, intact ? null : false);
+    assert.equal(held(job), intact ? 0 : 1);
+    assert.equal(ledger.read(scope, job).status, 'unknown');
+    assert.equal(ledger.read(scope, job).effect, intact ? 'applied' : 'unknown');
+    assert.deepEqual(writers.all(job), before);
+    assert.equal(
+      db.prepare("SELECT count(*) AS n FROM events WHERE job=? AND kind='effect_reconciled'").get(job)!
+        .n,
+      Number(intact),
+    );
+    assert.equal(await command(job), false);
+    assert.equal(settings.probes, Number(intact));
+  });
+}
+
+test('a failure interrupted before writing cannot be reconciled from an unexpected marker', async (t) => {
+  const { ledger, db, held, pid, exit, command, settings, database } = await fixture(t);
+  const review = completedReview(ledger);
+  const job = ledger.follow(scope, review, randomUUID(), 'simulate_failure').view.job_id!;
+  assert.ok(ledger.start(job));
+  ledger.event(job, 'launch', { pid, mode: 'review', pi: '1.12.0', model: pair.model });
+  assert.ok(ledger.beginEffect(job));
+  ledger.recover();
+  await exit();
+  const reader = new EvidenceReader(database);
+  t.after(() => reader.close());
+  db.prepare('INSERT INTO mock_register(job) VALUES (?)').run(job);
+  assert.equal(await command(job), false);
+  assert.equal(settings.probes, 0);
+  assert.equal(reader.read(job).report.recordMatches, false);
+  assert.equal(held(job), 1);
+  assert.equal(ledger.read(scope, job).effect, 'unknown');
+  db.prepare('DELETE FROM mock_register WHERE job=?').run(job);
+  assert.ok(await command(job));
+  assert.equal(reader.read(job).report.recordMatches, null);
+  assert.equal(held(job), 0);
+  assert.equal(ledger.read(scope, job).effect, 'failed');
+  assert.equal(ledger.read(scope, job).status, 'unknown');
+});
+
+test('only a proof simulation can resolve an unknown effect by marker absence', async (t) => {
+  const { ledger, db, held, pid, exit, command, database } = await fixture(t);
+  const review = completedReview(ledger);
   const job = ledger.follow(scope, review, 'proof-simulation', 'simulate_apply').view.job_id!;
   assert.ok(ledger.start(job));
   ledger.event(job, 'launch', { pid, mode: 'review', pi: '1.12.0', model: pair.model });
@@ -315,6 +413,12 @@ test('only a proof simulation can resolve an unknown effect by marker absence', 
   assert.equal(ledger.read(scope, job).status, 'unknown');
   assert.equal(held(job), 0);
   assert.equal(ledger.resolveEffect(job), 'failed');
+  const reader = new EvidenceReader(database);
+  try {
+    assert.equal(reader.read(job).report.recordMatches, null);
+  } finally {
+    reader.close();
+  }
 });
 
 test('missing, ambiguous or stale launch and operation records cannot authorize release', async (t) => {

@@ -11,6 +11,7 @@ import { EvidenceReader } from '../src/journal/evidence.ts';
 import { Ledger } from '../src/ledger.ts';
 import { inspectEvidenceSession } from '../src/pi/session.ts';
 import { full, legacyDatabase, saved } from './legacy.ts';
+import { exitedLaunch } from './release-fixture.ts';
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'dispatch-evidence-'));
@@ -112,6 +113,12 @@ test('removing only the copied Pi session leaves narrowed evidence and the saved
   assert.deepEqual(readdirSync(sessionDir), []);
   const db = new DatabaseSync(path);
   try {
+    const child = follow.job_id!;
+    const change = db.prepare("UPDATE events SET detail=? WHERE job=? AND kind='effect_result'");
+    change.run('"failed"', child);
+    assert.equal(inspect(root, child, 1).recordMatches, false);
+    change.run('"applied"', child);
+    assert.equal(inspect(root, child).recordMatches, true);
     db.prepare("UPDATE turns SET data=json_set(data,'$.root',?) WHERE job=?").run(
       randomUUID(),
       follow.job_id!,
@@ -282,5 +289,139 @@ test('local TASK evidence preserves the launch and each operation without claimi
     );
   } finally {
     db.close();
+  }
+});
+
+for (const [action, reason] of [
+  ['recheck', 'cancel_requested'],
+  ['simulate_apply', 'queue_expired'],
+  ['recheck', 'parent_not_verified'],
+  ['simulate_failure', 'restart_unconfirmed'],
+] as const)
+  test('a detached queued follow-up keeps its own history after ' + reason, (t) => {
+    const { root, path } = fixture(t);
+    const ledger = new Ledger(path);
+    const scope = saved.scope;
+    const parent = ledger.submit(scope, { ...order(), mode: 'review' }).view.job_id!;
+    assert.ok(ledger.start(parent));
+    ledger.ask(parent);
+    const child = ledger.follow(scope, parent, randomUUID(), action).view;
+    assert.equal(child.status, 'queued');
+    const id = child.job_id!;
+    const turn = ledger.turn(id);
+    if (reason === 'cancel_requested') {
+      ledger.cancel(scope, id);
+      const next = ledger.follow(scope, parent, randomUUID(), 'simulate_apply').view;
+      assert.equal(ledger.turn(parent)?.next, next.job_id);
+      assert.notEqual(next.job_id, id);
+    } else if (reason === 'queue_expired') ledger.expire(Date.now() + 600001);
+    else if (reason === 'parent_not_verified')
+      ledger.finish(parent, { clean: true, failure: 'worker_error' });
+    else ledger.recover();
+    assert.notEqual(ledger.turn(parent)?.next, id);
+    ledger.close();
+
+    const dir = join(root, 'sessions', parent);
+    mkdirSync(dir, { recursive: true });
+    const pi = SessionManager.create(dir, dir, { id: parent });
+    pi.appendMessage({ role: 'user', content: 'Synthetic review', timestamp: 1 });
+    const report = inspect(root, id);
+    assert.deepEqual(report.turn, turn);
+    assert.equal(report.reason, reason);
+    assert.equal(report.status, 'cancelled');
+    assert.equal(report.held, 0);
+    assert.equal(report.recordMatches, null);
+    assert.equal(report.marker, action === 'recheck' ? undefined : false);
+    assert.equal(report.session, 'present');
+    const reader = new EvidenceReader(path);
+    try {
+      assert.deepEqual(reader.read(id), reader.read(child.evidence_id!));
+    } finally {
+      reader.close();
+    }
+    rmSync(pi.getSessionFile()!);
+    assert.deepEqual(inspect(root, child.evidence_id!), { ...report, session: 'missing' });
+  });
+
+test('a detached record needs matching queue, cancellation, scope and no execution', (t) => {
+  const { path } = fixture(t);
+  const ledger = new Ledger(path, { workers: 2, queue: 2 });
+  const scope = saved.scope;
+  const parent = ledger.submit(scope, { ...order(), mode: 'review' }).view.job_id!;
+  const child = ledger.follow(scope, parent, randomUUID(), 'simulate_apply').view.job_id!;
+  ledger.cancel(scope, child);
+  ledger.close();
+  const db = new DatabaseSync(path);
+  t.after(() => {
+    db.close();
+  });
+  const binding = (file: string) => {
+    const reader = new EvidenceReader(file);
+    try {
+      return reader.read(child).binding;
+    } finally {
+      reader.close();
+    }
+  };
+  assert.deepEqual(binding(path), { scope, thread: parent });
+  for (const damage of [
+    "UPDATE events SET detail=json_set(detail,'$.parent','other') WHERE kind='queued' AND job=?",
+    "UPDATE events SET detail=json_set(detail,'$.action','recheck') WHERE kind='queued' AND job=?",
+    "UPDATE events SET detail=NULL WHERE kind='cancelled' AND job=?",
+    "UPDATE events SET kind='accepted' WHERE kind='queued' AND job=?",
+    "INSERT INTO events(job,kind) VALUES (?,'launch')",
+    "INSERT INTO events(job,kind) VALUES (?,'effect_admitted')",
+    'INSERT INTO mock_register(job) VALUES (?)',
+    "UPDATE jobs SET scope='other' WHERE id=?",
+    "UPDATE jobs SET status='completed' WHERE id=?",
+    'UPDATE jobs SET held=1 WHERE id=?',
+    'UPDATE tickets SET admitted=1,sequence=2 WHERE job=?',
+    "UPDATE turns SET data=json_set(data,'$.root',job) WHERE job=?",
+    "UPDATE turns SET data=json_set(data,'$.effect','unknown') WHERE job=?",
+  ]) {
+    const copy = path + randomUUID();
+    db.prepare('VACUUM INTO ?').run(copy);
+    const damaged = new DatabaseSync(copy);
+    damaged.prepare(damage).run(child);
+    damaged.close();
+    assert.equal(binding(copy), null, damage);
+  }
+});
+
+test('a pre-ticket review retains a dropped child and an independently releasable successor', async (t) => {
+  const { root, path } = fixture(t);
+  const ledger = new Ledger(path);
+  const scope = saved.scope;
+  ledger.configure({ workers: 1, queue: 0 }, 'historical');
+  const parent = ledger.submit(scope, { ...order(), mode: 'review' }).view.job_id!;
+  assert.ok(ledger.start(parent));
+  ledger.ask(parent);
+  const dropped = ledger.follow(scope, parent, randomUUID(), 'recheck').view.job_id!;
+  ledger.cancel(scope, dropped);
+  const next = ledger.follow(scope, parent, randomUUID(), 'simulate_lost_receipt').view.job_id!;
+  ledger.choose(scope, parent, 'selection', 'all_records');
+  ledger.finish(parent, { clean: true, answer: JSON.stringify(full) });
+  assert.ok(ledger.start(next));
+  const checks = await exitedLaunch(ledger, next);
+  assert.ok(ledger.beginEffect(next));
+  assert.equal(ledger.resolveEffect(next), 'unknown');
+  ledger.recover();
+  ledger.close();
+  mkdirSync(join(root, 'sessions'));
+  const copy = legacyDatabase(join(root, 'older'), root);
+  const reader = new EvidenceReader(copy.path);
+  t.after(() => reader.close());
+  assert.deepEqual(reader.read(dropped).binding, { scope, thread: parent });
+  assert.equal(reader.read(next).report.recordMatches, null);
+  const reopened = new Ledger(copy.path);
+  try {
+    assert.equal(reopened.recordedModel(next), undefined);
+    assert.deepEqual(reader.read(dropped).binding, { scope, thread: parent });
+    assert.ok(await reopened.reconcile(next, checks));
+    assert.equal(reopened.read(scope, next).status, 'unknown');
+    assert.equal(reopened.read(scope, next).effect, 'applied');
+    assert.equal(reader.read(next).report.recordMatches, null);
+  } finally {
+    reopened.close();
   }
 });
