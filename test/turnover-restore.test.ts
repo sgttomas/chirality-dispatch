@@ -185,6 +185,8 @@ test(
         reader.close();
       }
     }
+    const sessions = join(state, 'sessions');
+    const expectedSessions = files(sessions);
     const before = inspect();
     assert.equal(before.live, false);
     assert.deepEqual(
@@ -216,6 +218,7 @@ test(
       assert.ok(!candidate.live, 'held or queued work');
       assert.equal(candidate.jobs.length, before.jobs.length, 'job inventory changed');
       assert.equal(candidate.jobs[0]!.session, 'present', 'review session unavailable');
+      assert.deepEqual(files(sessions), expectedSessions, 'session inventory changed');
       assert.deepEqual(candidate, before, 'earlier evidence changed');
     }
     copy();
@@ -224,11 +227,33 @@ test(
     renameSync(state, join(root, 'changed-scope'));
 
     copy();
-    renameSync(join(state, 'sessions'), join(root, 'detached'));
+    renameSync(sessions, join(root, 'detached'));
     const missing = inspect();
     assert.deepEqual(missing.jobs[0], { ...before.jobs[0], session: 'missing' });
     assert.throws(() => compare(missing), /review session unavailable/);
     renameSync(state, join(root, 'missing-session'));
+
+    // A valid session with the right ID and path can contain a different answer.
+    copy();
+    const directory = join(sessions, review.session_id!);
+    const transcript = join(directory, readdirSync(directory).find((name) => name.endsWith('.jsonl'))!);
+    const lines = readFileSync(transcript, 'utf8').trimEnd().split('\n');
+    const last = lines.findLastIndex((line) => JSON.parse(line).message?.role === 'assistant');
+    assert.ok(last >= 0);
+    const entry = JSON.parse(lines[last]!);
+    assert.equal(entry.message.content[0].text, JSON.stringify(narrowed));
+    entry.message.content[0].text = JSON.stringify({ ...narrowed, missing_basis: ['R1'] });
+    lines[last] = JSON.stringify(entry);
+    writeFileSync(transcript, lines.join('\n') + '\n');
+    const changed = inspect();
+    assert.deepEqual(changed, before);
+    assert.throws(() => compare(changed), /session inventory changed/);
+    renameSync(state, join(root, 'changed-session'));
+
+    copy();
+    cpSync(directory, join(sessions, 'extra'), { recursive: true });
+    assert.throws(() => compare(inspect()), /session inventory changed/);
+    renameSync(state, join(root, 'extra-session'));
 
     for (const change of ['later job', 'later event', 'unresolved effect']) {
       copy();

@@ -123,27 +123,35 @@ node scripts/evidence.ts "$STATE_DIR" "$EVIDENCE_ID"
    and readers before copying the whole tree. Record file lists, permissions
    and digests. Keep protected sources offline. Use a new independent copy
    for **each** probe, including startup, which can change the database.
-3. Compare the candidate with the latest inventory **before startup**.
-   Stop for later jobs, even completed ones, changed events or receipts
-   under the same ID, missing sessions, changed scopes or mismatched
-   configuration. Preserve both sets for a separate recovery decision.
-   Never overwrite later work or combine unrelated database and session
-   versions. A verified answer may survive a missing session.
-4. Check the [compatibility matrix](caller-transition.md) against each
+3. Compare the entire copy with its source inventory **before opening any
+   reader**. Even a read-only inspection of a closed WAL database can create
+   `-wal` and `-shm` files without changing the database bytes. Preserve
+   those files. Inspect only the working copy.
+4. Compare the candidate with the latest inventory **before startup**.
+   Recompute the relative file list and SHA-256 digests under `state/sessions`
+   and compare them with the paired inventory recorded at quiescence.
+   Keep this check separate from SQLite sidecars. Stop for any missing,
+   extra or changed session file. A session can show `present` and its
+   database record can verify even when the saved conversation has changed.
+   Also stop for later jobs, even completed ones, changed events or receipts
+   under the same ID, changed scopes or mismatched configuration. Preserve
+   both sets for a separate recovery decision. Never overwrite later work
+   or combine unrelated database and session versions.
+5. Check the [compatibility matrix](caller-transition.md) against each
    retained format, script, parser, caller and registration. For example,
    0.2 at `5db8a4d` rejects both `capacity` and a client's `task` key.
    With matching proof-only configuration it started on a pre-ticket
    control but failed creating its single-slot index on a throwaway copy
-   with two holds. Stripping settings cannot restore TASK support.
-   Even successful startup cannot prove compatibility.
-5. For a compatible disposable restore use the same recorded absolute Pi
+   with two holds. **Never use the proof-only 0.2 executable with a database
+   containing TASK jobs.** It lacks TASK route separation even if removing
+   configuration fields lets it start on an idle copy.
+6. For a compatible disposable restore use the same recorded absolute Pi
    working paths in an isolated environment. Keep the original workspace
    identity for TASK continuation. A new directory at the same path may
-   fail this check. Never rewrite session headers. Compare the independent
-   copy with its source before starting it. Repeat inspection and caller
+   fail this check. Never rewrite session headers. Repeat inspection and caller
    checks after startup. Only then exercise new synthetic controls on that
    copy. Compare all earlier reports again and verify source digests.
-6. Record differences and any undocumented steps. Under [Q2 and Q4](../execution/_Decomposition/Decomposition.md#open-issues)
+7. Record differences and any undocumented steps. Under [Q2 and Q4](../execution/_Decomposition/Decomposition.md#open-issues)
    the owner and operator still need separate horizons for finding work
    (scope, IDs and attempt records), reading it (journal, answers and
    evidence) and resuming it (matching session, workspace and policy).
