@@ -1,3 +1,4 @@
+import { exitedLaunch } from './release-fixture.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Ledger } from '../src/ledger.ts';
@@ -70,12 +71,13 @@ test('a steer acknowledgement alone is insufficient for verification', () => {
   l.close();
 });
 for (const action of ['simulate_apply', 'simulate_failure', 'simulate_lost_receipt'] as const)
-  test('stop after admission preserves independent outcome ' + action, () => {
+  test('stop after admission preserves independent outcome ' + action, async () => {
     const { l, id } = setup();
     l.choose('a', id, 'selection', 'all_records');
     l.finish(id, { clean: true, answer });
     const child = queue(l, id, action).view.job_id!;
     assert.ok(l.start(child));
+    const checks = await exitedLaunch(l, child);
     assert.ok(l.beginEffect(child));
     assert.equal(l.beginEffect(child), false);
     l.cancel('a', child);
@@ -89,9 +91,9 @@ for (const action of ['simulate_apply', 'simulate_failure', 'simulate_lost_recei
     assert.equal(l.read('a', child).status, 'cancelled');
     if (lost) {
       assert.equal(l.submit('x', input).view.status, 'busy');
-      assert.ok(l.reconcile(child));
+      assert.ok(await l.reconcile(child, checks));
       assert.equal(l.read('a', child).effect, 'applied');
-      assert.equal(l.reconcile(child), false);
+      assert.equal(await l.reconcile(child, checks), false);
     }
     assert.ok(l.submit('x', input).created);
     l.close();
@@ -109,8 +111,9 @@ test('a queued cancellation leaves the review intact and repeating it cannot sta
   assert.equal(l.read('a', id).status, 'completed');
   l.close();
 });
-test('a crash during a question leaves no automatic follow-up to execute', () => {
+test('a crash during a question leaves no automatic follow-up to execute', async () => {
   const { l, id } = setup();
+  const checks = await exitedLaunch(l, id);
   const child = queue(l, id).view.job_id!;
   l.recover();
   l.recover();
@@ -118,20 +121,21 @@ test('a crash during a question leaves no automatic follow-up to execute', () =>
   assert.equal(l.read('a', child).status, 'cancelled');
   assert.equal(l.choose('a', id, 'selection', 'all_records').view.status, 'too_late');
   assert.equal(l.submit('b', input).view.status, 'busy');
-  assert.ok(l.reconcile(id));
+  assert.ok(await l.reconcile(id, checks));
   assert.ok(l.submit('b', input).created);
   l.close();
 });
-test('a missing marker after an interrupted mock operation is resolved locally and never replayed', () => {
+test('a missing marker after an interrupted mock operation is resolved locally and never replayed', async () => {
   const { l, id } = setup();
   l.choose('a', id, 'selection', 'all_records');
   l.finish(id, { clean: true, answer });
   const job = queue(l, id, 'simulate_apply').view.job_id!;
   l.start(job);
+  const checks = await exitedLaunch(l, job);
   l.beginEffect(job);
   l.recover();
   assert.equal(l.read('a', job).effect, 'unknown');
-  assert.ok(l.reconcile(job));
+  assert.ok(await l.reconcile(job, checks));
   assert.equal(l.read('a', job).effect, 'failed');
   assert.equal(l.resolveEffect(job), 'failed');
   assert.equal(queue(l, id, 'simulate_apply').view.job_id, job);

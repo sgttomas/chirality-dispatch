@@ -43,7 +43,12 @@ const refusal = z.strictObject({
 const refusalFile = (entry: Attempt) => entry.attempt_id + '-' + entry.client_request_id + '.refusal';
 // Older bridges read every .attempt with a strict independent-assignment schema.
 const attemptFile = (entry: Attempt) =>
-  entry.attempt_id + ('predecessor' in entry.input ? '.followup' : '.attempt');
+  entry.attempt_id +
+  (entry.input.materials || entry.input.requiredTools
+    ? '.materials'
+    : 'predecessor' in entry.input
+      ? '.followup'
+      : '.attempt');
 
 function privatePath(path: string, directory: boolean) {
   const stat = lstatSync(path);
@@ -94,7 +99,7 @@ export function connection(endpoint: string, file: string, directory: string) {
     }
   }
   function attempts(id?: string) {
-    const extensions = ['.attempt', '.followup'];
+    const extensions = ['.attempt', '.followup', '.materials'];
     const names = id
       ? extensions.map((suffix) => prefix + id + suffix)
       : readdirSync(directory).filter(

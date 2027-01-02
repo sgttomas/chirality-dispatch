@@ -1,5 +1,32 @@
 id: DEL-06-02
 name: Evidence and reconciliation
+code_paths:
+  - src/journal/evidence.ts
+  - src/journal/proof.ts
+  - src/journal/release.ts
+  - src/journal/effects.ts
+  - src/ledger.ts
+  - src/pi/session.ts
+  - scripts/evidence.ts
+  - scripts/reconcile.ts
+  - scripts/operator/release.ts
+  - scripts/bench.ts
+  - scripts/projects.ts
+  - docs/operations.md
+checks:
+  - test/evidence.test.ts
+  - test/reconciliation.test.ts
+  - test/legacy.test.ts
+  - test/admission.test.ts
+  - test/claims.test.ts
+  - test/contract.test.ts
+  - test/crash.test.ts
+  - test/effects.test.ts
+  - test/pi-effects.test.ts
+  - test/restart.test.ts
+  - test/turns.test.ts
+  - test/supervision.test.ts
+  - test/thread-reading.test.ts
 needs:
   - from: DEL-01-02
     condition: "A non-prompting scoped lookup distinguishes uncertain discovery and expiry without losing a historical answer."

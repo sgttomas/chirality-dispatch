@@ -58,6 +58,12 @@ class Activation(unittest.TestCase):
             policy = "src/capacity/index.ts"
             self.assertTrue(self.check_paths({policy}, [(policy, "node:sqlite", kind)]))
 
+    def test_journal_readers(self):
+        for source in ("scripts/evidence.ts", "scripts/bench.ts", "scripts/projects.ts"):
+            paths = {source, "src/journal/evidence.ts"}
+            self.assertFalse(self.check_paths(paths, [(source, "src/journal/evidence.ts", "import")]))
+            self.assertIn("outside the journal", self.check_paths(paths, [(source, "node:sqlite", "import")])[0])
+
     def test_removed_departures(self):
         for source, target in [
             ("src/activity.ts", "src/worker.ts"),

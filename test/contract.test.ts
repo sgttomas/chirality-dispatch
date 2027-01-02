@@ -1,3 +1,4 @@
+import { exitedLaunch } from './release-fixture.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -60,20 +61,21 @@ test('shared reservation, request replay, scope and withdrawal survive races', (
   assert.ok(raw.prepare('SELECT answer FROM jobs WHERE id=?').get(next.view.job_id)?.answer);
   raw.close();
 });
-test('restart preserves uncertainty, reconciliation stays local and never replays', () => {
+test('restart preserves uncertainty, reconciliation stays local and never replays', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dispatch-recover-'));
   const path = join(dir, 'test.sqlite');
   let ledger = new Ledger(path);
   try {
     const id = ledger.submit('alice', order).view.job_id!;
     ledger.start(id);
+    const checks = await exitedLaunch(ledger, id);
     ledger.close();
     ledger = new Ledger(path);
     ledger.recover();
     assert.equal(ledger.read('alice', id).status, 'unknown');
     assert.equal(ledger.submit('bob', order).view.status, 'busy');
     assert.equal(ledger.submit('alice', order).created, false);
-    assert.ok(ledger.reconcile(id));
+    assert.ok(await ledger.reconcile(id, checks));
     assert.equal(ledger.read('alice', id).status, 'unknown');
     assert.ok(ledger.submit('bob', order).created);
   } finally {

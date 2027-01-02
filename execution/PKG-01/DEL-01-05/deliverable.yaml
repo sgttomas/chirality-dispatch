@@ -1,6 +1,34 @@
 id: DEL-01-05
 name: Working materials
+code_paths:
+  - src/brief/index.ts
+  - src/brief/materials.ts
+  - src/dispatch.ts
+  - src/journal/tasks.ts
+  - src/journal/materials.ts
+  - src/pi/execute.ts
+  - src/pi/extension.ts
+  - src/pi/materials.ts
+  - src/pi/protocol.ts
+  - src/pi/startup.ts
+  - scripts/connection/pending.ts
+  - docs/first-return.md
+checks:
+  - test/materials.test.ts
+  - test/examine.test.ts
+  - test/task-pi.test.ts
+  - test/brief.test.ts
+  - test/bridge.test.ts
+  - test/first-return.test.ts
+  - test/continuation.test.ts
+  - test/direction-pi.test.ts
 needs:
+  - from: DEL-01-01
+    condition: "Bind caller-supplied revisions and required tools to the original request. A tool requirement cannot grant permission."
+    when: "Before using declared materials in MOD-03"
+  - from: DEL-01-04
+    condition: "Keep new material requests recoverable without invalidating the older bridge's pending files."
+    when: "When recording material attempts in MOD-13"
   - from: DEL-01-02
     condition: "An isolated worker can use an intended project read tool under the verified model and context without inheriting ambient instructions."
     when: "Before using project materials"

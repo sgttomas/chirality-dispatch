@@ -4,6 +4,7 @@ import { Ledger, type View, type Outcome } from './ledger.ts';
 import type { Order } from './register.ts';
 import type { Control, Selection, Focus, FollowAction } from './review.ts';
 import { recheckBrief, type ProjectPolicy, type TaskInput } from './brief/index.ts';
+import { materialRecord } from './journal/materials.ts';
 import { changedContext, type Target, type Inspect } from './journal/continuation.ts';
 import type { Binding, TaskReceipt } from './journal/tasks.ts';
 import type { Instruction } from './journal/directions.ts';
@@ -309,6 +310,17 @@ export class Dispatch {
                   },
                 )
               : { clean: true, refusal: check.reason };
+            if (
+              result.stop === 'stop' &&
+              !result.failure &&
+              !result.refusal &&
+              (task.brief.input.materials ||
+                task.brief.input.requiredTools ||
+                task.brief.inheritedMaterials)
+            ) {
+              const { gaps } = materialRecord(task, this.ledger.taskHistory(scope, id));
+              if (gaps.length) result = { ...result, refusal: 'materials_incomplete' };
+            }
           } else if (!this.ledger.proofModelMatches(id))
             result = { clean: true, failure: 'worker_error' };
           else

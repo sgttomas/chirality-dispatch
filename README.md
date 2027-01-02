@@ -25,6 +25,12 @@ or request withdrawal and check what reached the worker.
 [A follow-up](docs/first-return.md#continue-a-completed-task) gets a new job
 in the same thread after Dispatch verifies the journal and the saved Pi
 session. Each job keeps its own answer.
+[Revisioned materials](docs/first-return.md#use-revisioned-materials)
+let the worker check local passages and ask for missing inputs.
+[Examine a correction](docs/first-return.md#examine-a-correction) to compare
+both contributions with the recorded reads and see which checks are missing.
+[Evidence inspection and reconciliation](docs/operations.md#inspect-and-reconcile-on-the-mac)
+remain local operator commands.
 [Tool effect tests](docs/first-return.md#synthetic-tool-effects) use a
 separate synthetic writer available only to the test harness.
 Run `node --test test/first-return.test.ts` after the locked install to
@@ -127,8 +133,8 @@ python3 -B "$CHIRALITY_LIBRARY/tools/scope_of_work/derive_review_checklist.py" \
 
 The activation check reads current contents at Git-tracked paths. Stage new
 files before checking. It compares ownership, static TypeScript references,
-test discovery, comment hygiene and workflow step purposes. It allows
-identified proof departures under Q7. Review dynamic calls, SQL, configuration,
+test discovery, comment hygiene and workflow step purposes. The proof and
+exercise readers now use the journal. Review dynamic calls, SQL, configuration,
 comment meaning and actual caller behaviour separately. The controls exercise
 wrong results in memory. Keep native comparison, practitioner validation and
 representative load measurement separate from the loopback suite.

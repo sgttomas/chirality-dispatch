@@ -154,10 +154,30 @@ deletes recorded jobs.
 cd ~/.local/share/chirality-dispatch/app
 node scripts/evidence.ts ../state
 node scripts/evidence.ts ../state "$EVIDENCE_ID"
+node scripts/evidence.ts ../state "$JOB_ID"
 ```
 
-This reads the private SQLite ledger, rechecks the answer against the saved input
-and reports the event history. It never sends evidence to the cloud.
+The local reader opens the private ledger read-only. With no identifier it
+lists recent jobs. Supply either identifier for a single report. Keep the
+output on the operator host. It includes launch events and any local
+reconciliation evidence.
+
+For a completed proof, check `recordMatches` and `verified` against the
+saved packet. Unchecked categories stay omitted. A missing packet cannot
+select the default exercise. A failed comparison exits nonzero. TASK
+answers carry no proof verdict. For these jobs inspect the recorded thread,
+turn, launch, model, effort, predecessor and individual effects. A claim,
+when available, gives queue order and times. Earlier records can lack
+tickets or turns. A cancelled follow-up that never left the queue can
+still identify its original review after a replacement takes its place.
+The reader checks the queue and cancellation records and the scoped
+parent chain. This exception applies only to local inspection.
+
+Read `session` separately. A missing local copy, uncertain lookup and a
+matching session have different meanings. An assignment without session
+intent can show `none`. Neither the evidence reader nor the benchmark
+and project readers recover or release jobs by reading them.
+
 SQLite uses WAL. Take a consistent SQLite backup for turnover, keeping the backup
 under the same access restrictions. For interactive review also retain the private Pi session directory at
 `state/sessions/<session_id>`. It contains local history. A database backup
@@ -177,12 +197,42 @@ outstanding work before using the following local-only command.
 node scripts/reconcile.ts ../state "$JOB_ID" --confirmed-exited
 ```
 
-It rechecks server idle and releases a held, uncertain reservation after recording
-the operator decision. The job preserves its original terminal state. If an effect
-is unknown, reconciliation checks the synthetic marker table by job ID. Presence
-establishes applied. Absence establishes failed only because this simulation cannot
-commit outside that database after the isolated writer is gone. A cancelled job
-can carry an applied effect. Never infer an external write outcome from this rule.
+The command checks the exact recorded launch. When the journal names
+a model for the job, the proof launch must match it. Both the group and its
+leader must have exited. The inference server must independently report
+zero active requests, waiting requests and loading models, including
+peers. The journal rechecks launch and receipt evidence before releasing
+the hold once. Missing, conflicting or unavailable evidence leaves the
+reservation in place. The job keeps its original status, including
+`unknown`. Release does not repeat any action or certify an answer.
+
+For an unresolved TASK operation, inspect the actual writer's independent
+record first. If that evidence establishes an outcome, supply one private
+JSON record on standard input for the exact grant. Include `job`, `thread`,
+`turn`, `launch`, `operation`, `name`, the matching `parent` for a nested
+operation, `outcome` (`applied` or `failed`) and a nonempty `evidence`
+description. Omit the summary's `status` field. Keep the record in private
+operator storage. The current exercise has only a disposable synthetic
+writer.
+
+```sh
+node scripts/reconcile.ts ../state "$JOB_ID" --resolve-effect < "$PRIVATE_RECEIPT"
+```
+
+This settles only that operation. Verify each outcome separately, then
+use the exit confirmation above when all release conditions hold.
+Do not infer an outcome from a missing ordinary receipt. Only the
+registered proof simulation can resolve an admitted marker through
+presence or absence in its own database after exit and drainage.
+The simulated writer records its result and any marker in one transaction.
+A lost receipt has an `unknown` result and a marker. An interruption
+after admission but before that transaction leaves neither. If the
+recorded action, admission, result or marker disagree, the reader reports
+`recordMatches: false` and release is refused. Preserve the evidence for
+local investigation.
+
+A cancelled job can carry an applied effect. Neither command is an MCP
+operation. No real project writer is qualified here.
 
 For a temporary live request audit while the service is idle, run
 `node scripts/capture.ts ../state` locally. This uses actual inference capacity.

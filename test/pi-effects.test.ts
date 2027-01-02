@@ -1,3 +1,4 @@
+import { releaseChecks } from '../scripts/operator/release.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -300,7 +301,8 @@ async function exercise(t: TestContext, scenario: (typeof cases)[number]) {
     assert.equal(result.status, 'unknown');
     assert.equal(result.reason, 'reconcile_locally');
     assert.deepEqual(states, two ? ['applied', 'unknown'] : ['unknown']);
-    assert.equal(ledger.reconcile(job), false);
+    const checks = releaseChecks({ model: pair.model, baseUrl: origin + '/v1', apiKey: 'fixture' });
+    assert.equal(await ledger.reconcile(job, checks), false);
     await dispatch.stop();
     ledger.close();
     ledger = new Ledger(database);
@@ -318,7 +320,7 @@ async function exercise(t: TestContext, scenario: (typeof cases)[number]) {
     );
     assert.notEqual(ledger.taskResult(scope, job)?.complete, true);
     assert.equal(ledger.submitTask(scope, randomUUID(), input, policy).view.status, 'busy');
-    assert.equal(ledger.reconcile(job), false);
+    assert.equal(await ledger.reconcile(job, checks), false);
     compare(allowed, grants(), writes(), count);
     const unresolved = intended.at(-1)!;
     if (two) {
@@ -329,7 +331,7 @@ async function exercise(t: TestContext, scenario: (typeof cases)[number]) {
         ledger.readTask(scope, job).effects?.map((e) => e.status),
         ['applied', 'applied'],
       );
-      assert.ok(ledger.reconcile(job));
+      assert.ok(await ledger.reconcile(job, checks));
       assert.equal(ledger.readTask(scope, job).status, 'unknown');
       assert.ok(ledger.submitTask(scope, randomUUID(), input, policy).created);
     }

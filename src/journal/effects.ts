@@ -6,7 +6,7 @@ const identity = z
   .string()
   .regex(/\S/)
   .refine((s) => s.isWellFormed() && !s.includes('\0'));
-const effectCall = z.strictObject({
+export const effectCall = z.strictObject({
   job: z.uuid(),
   thread: z.uuid(),
   turn: z.int().positive(),

@@ -29,6 +29,12 @@ export function prepare(launch: TaskLaunch, home: string) {
   if (!resumeFile) mkdirSync(sessionDir, { mode: 0o700 });
   const agentDir = join(home, 'agent');
   mkdirSync(agentDir, { mode: 0o700 });
+  const materials = brief.input.materials ?? brief.inheritedMaterials;
+  if (materials)
+    writeFileSync(join(agentDir, 'materials.json'), JSON.stringify(materials), {
+      mode: 0o600,
+      flag: 'wx',
+    });
   const provider = {
     baseUrl,
     api: 'openai-completions',
@@ -91,6 +97,7 @@ export function prepare(launch: TaskLaunch, home: string) {
       HOME: home,
       PI_CODING_AGENT_DIR: agentDir,
       DISPATCH_WORKSPACE: brief.workspace,
+      DISPATCH_MATERIALS: materials ? '1' : '0',
       DISPATCH_TURN: JSON.stringify(identity(launch)),
       DISPATCH_ROLE: brief.duties + '\n\n' + brief.rules,
       DISPATCH_READ: brief.tools.includes('read') ? '1' : '0',
@@ -154,6 +161,8 @@ export async function verify(
     throw new Incompatible('session_mismatch');
   if (!isDeepStrictEqual(settings.tools, launch.fixture ? [launch.fixture.name] : brief.tools))
     throw new Incompatible('tools_changed');
+  if (!isDeepStrictEqual(settings.materials, brief.input.materials ?? brief.inheritedMaterials))
+    throw new Incompatible('materials_changed');
   if (settings.agentRetry !== false) throw new Incompatible('agent_retry_changed');
   if (settings.providerRetries !== 0) throw new Incompatible('provider_retry_changed');
   if (state.autoCompactionEnabled || settings.compaction !== false)

@@ -1,6 +1,22 @@
 import { z } from 'zod';
 
 const text = z.string().regex(/\S/);
+const material = z.strictObject({
+  path: text.refine(
+    (path) =>
+      path.isWellFormed() &&
+      !/[\\\0\r\n]/.test(path) &&
+      path.split('/').every((part) => part && part !== '.' && part !== '..'),
+  ),
+  revision: text.refine(
+    (value) => value.isWellFormed() && !/[\0\r\n]/.test(value) && value === value.trim(),
+  ),
+});
+const materials = z
+  .array(material)
+  .nonempty()
+  .refine((refs) => new Set(refs.map((r) => r.path)).size === refs.length, 'Name one revision per path');
+export type Material = z.infer<typeof material>;
 const method = z.strictObject({
   name: text,
   version: text,
@@ -18,6 +34,12 @@ export type WorkerChoice = z.infer<typeof workerChoice>;
 export const taskInput = workerChoice.partial().extend({
   brief: text,
   sources: z.array(text).optional(),
+  materials: materials.optional(),
+  requiredTools: z
+    .array(z.string().regex(/^[A-Za-z0-9_.-]+$/))
+    .nonempty()
+    .refine((tools) => new Set(tools).size === tools.length)
+    .optional(),
   method: method.optional(),
   output: text.optional(),
   checks: z.array(text).optional(),
@@ -44,7 +66,11 @@ export const projectPolicy = context.extend({
 });
 export type ProjectPolicy = z.infer<typeof projectPolicy>;
 
-export const resolvedBrief = context.extend({ input: taskInput, ...workerChoice.shape });
+export const resolvedBrief = context.extend({
+  input: taskInput,
+  inheritedMaterials: materials.optional(),
+  ...workerChoice.shape,
+});
 export type ResolvedBrief = z.infer<typeof resolvedBrief>;
 export type BriefDecision =
   | { ok: true; value: ResolvedBrief }

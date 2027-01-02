@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { observe, assistantAnswer } from '../src/pi/execute.ts';
+import { examine } from '../src/threads/examine.ts';
 import { taskViews } from '../src/threads/result.ts';
 import { Ledger } from '../src/ledger.ts';
 import type { TaskEntry } from '../src/journal/tasks.ts';
@@ -101,6 +102,13 @@ test('interleaved worker histories and independent checks survive reopen without
   assert.deepEqual(l.read('a', proof).findings, { missing_basis: 1, revision_conflicts: 2 });
   for (const { id, scope, stop, events } of cases) {
     assert.deepEqual(l.taskHistory(scope, id), events);
+    const view = examine(l, scope, id);
+    assert.ok('checks' in view);
+    assert.deepEqual(view.checks.recorded, [
+      { test: 'reference', verified: false, origin: 'dispatch', sequence: 16 },
+    ]);
+    assert.equal(view.partial, stop !== 'stop');
+    assert.deepEqual(examine(l, 'foreign', id), { status: 'not_found' });
     assert.deepEqual(l.taskHistory('foreign', id), []);
     assert.equal(l.read(scope, id).status, 'not_found');
     assert.equal(l.taskResult('foreign', id), undefined);

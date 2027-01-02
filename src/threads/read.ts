@@ -183,7 +183,7 @@ export function threadViews(
             },
           }
         : {}),
-      history: page.missing ? 'missing' : page.through ? 'present' : 'empty',
+      history: page.history,
       session,
       events,
       ...(fragment ? { fragment } : {}),

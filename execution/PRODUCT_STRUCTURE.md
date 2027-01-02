@@ -20,7 +20,8 @@ paths with the [proof](../README.md#design) and the
 The [read-only TASK path](../docs/first-return.md) and the proof use
 one listener, one journal, one scheduler and one process supervisor.
 The TASK path covers assignment, answer, recovery, scoped thread reads,
-direction of an active turn and same-thread corrections.
+direction of an active turn, revisioned reads and examination of
+same-thread corrections.
 The operation exchange uses a synthetic writer only in disposable tests.
 Later responsibilities in the table remain targets. See each contribution's
 `code_paths` and `checks` for the implementation and examination points.
@@ -65,7 +66,7 @@ External stewardship concerns the selected contract and revision only.
 | MOD-11 | Job coordination | Drive transitions and deliver commands in order. | Timers, turn and effect sequencing | PKG-02 | MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09 | Node | exists | src/jobs | Takes clocks and worker ports as inputs. |
 | MOD-12 | Project service | Authenticate, bind project configuration and serve scoped MCP operations. | Wire schema, registration and service startup | PKG-01 | MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-09, MOD-10, MOD-11 | Node listener | exists | src/service | One catalogue per route for discovery and routing. |
 | MOD-13 | T3 connection | Bridge project stdio to the remote service and recover requests. | Transport reconnect, keys and assembly | PKG-01 | MOD-12 | Client process | exists | scripts/connection | No access to local session state. |
-| MOD-14 | Local operations | Inspect evidence and reconcile holds on the Pro. | Operator command format and local checks | PKG-06 | MOD-05, MOD-06, MOD-07, MOD-08, MOD-09, MOD-12 | Local CLI | accepted | scripts/operator | No remote release command. |
+| MOD-14 | Local operations | Inspect evidence and reconcile holds on the Pro. | Operator command format and local checks | PKG-06 | MOD-05, MOD-06, MOD-07, MOD-08, MOD-09, MOD-12 | Local CLI | exists | scripts/operator | No remote release command. |
 | MOD-15 | T3 Code | Host the project connection and caller conversations. | Provider and conversation management | PKG-01 | MOD-13 | T3 host | external | T3 Code | Bind to project MCP stdio. Actual host build requires Q6. |
 
 The Pi adapter configures the local worker to
@@ -84,10 +85,12 @@ owns execution and clean-exit evidence. [Coordination](../src/dispatch.ts)
 consumes these facts and records the outcome. Configuration and HTTP use
 the same [client schema](../src/service/identity.ts).
 
-Three direct SQL readers remain in [evidence](../scripts/evidence.ts),
-[benchmark](../scripts/bench.ts) and [project exercises](../scripts/projects.ts)
-until DEL-06-02. DEL-06-04 updates operator instructions using raw tables.
-Preserve the proof projections until then.
+The [evidence command](../scripts/evidence.ts), [benchmark](../scripts/bench.ts)
+and [project exercise](../scripts/projects.ts) use the
+[read-only journal reader](../src/journal/evidence.ts). It preserves
+legacy proof projections and supplies admission order, claim times,
+holds and cleanup evidence. The activation check rejects a direct SQLite
+import from any of those scripts. Operator turnover remains DEL-06-04.
 
 ## Interface Register
 
@@ -135,7 +138,7 @@ that Dispatch uses.
 | IF-24 | MOD-13 | process | Project stdio MCP bridge | Distinguish new submission and recovery for either caller. Keep credentials out of messages. Reassemble long returns without repeating work. | DEL-01-04 | in step | exists | Follow MCP and IF-20. |
 | IF-25 | MOD-13 | stored format | Pending request and read positions | Persist a distinct attempt before sending. Recover by explicit intent under the same connection, never by brief or transport ID alone. Recover the same key after disconnect. | DEL-01-04 | versioned | exists | Distinct new requests can have identical briefs. |
 | IF-26 | MOD-13 | command line | Project registration | Use existing client identity and private credential reference. | E1 scripts/t3.ts | in step | exists | Check old invocation. |
-| IF-27 | MOD-14 | command line | Inspect and reconcile | Local evidence only. Require positive release evidence and preserve unknown job status. | DEL-06-02 | versioned | accepted | Check historical evidence and simulated receipts. |
+| IF-27 | MOD-14 | command line | Inspect and reconcile | Local evidence only. Require positive release evidence and preserve unknown job status. | DEL-06-02 | versioned | exists | Check the recorded launch, process exit, drainage and individual receipts. Keep simulated markers separate. |
 | IF-28 | MOD-15 | process | Project MCP client and conversation access | Use the configured project connection across conversations. | MCP stdio transport specification 2025-11-25 | in step | exists | Project behaviour needs native confirmation under Q6. |
 
 ## Allocation
@@ -196,6 +199,16 @@ The [continuation paths](PKG-04/DEL-04-02/deliverable.yaml) include MOD-09
 for carrying the resume binding through supervised launch and MOD-13 for
 persisting and recovering follow-up attempts. These supporting changes
 use the existing module responsibilities and interfaces.
+
+The [materials adapter](PKG-01/DEL-01-05/deliverable.yaml) also uses
+MOD-03 for material references and read checks, MOD-06 for preserving
+read limits through a correction, and MOD-13 for compatible recovery.
+The [correction view](PKG-03/DEL-03-03/deliverable.yaml) uses the same
+MOD-03 checks through MOD-06, which binds reads to the correct launch
+and turn. MOD-13 exposes the scoped view. The
+[local commands](PKG-06/DEL-06-02/deliverable.yaml) use MOD-08 for
+non-prompting inspection of historical Pi sessions. The benchmark and
+project scripts are exercise consumers outside the product modules.
 
 ### Contended Modules
 

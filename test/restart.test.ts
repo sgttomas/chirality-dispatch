@@ -1,3 +1,4 @@
+import { releaseChecks } from '../scripts/operator/release.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -176,7 +177,16 @@ test(
     assert.ok(gone(), 'orphan must exit before local release');
     const ledger = new Ledger(path);
     try {
-      assert.ok(ledger.reconcile(job.job_id));
+      assert.ok(
+        await ledger.reconcile(
+          job.job_id,
+          releaseChecks({
+            model: 'demo',
+            baseUrl: 'http://127.0.0.1:' + inference + '/v1',
+            apiKey: 'test',
+          }),
+        ),
+      );
     } finally {
       ledger.close();
     }

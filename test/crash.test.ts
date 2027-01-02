@@ -1,3 +1,4 @@
+import { releaseChecks } from '../scripts/operator/release.ts';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { once } from 'node:events';
@@ -31,7 +32,8 @@ test(
     await once(server, 'listening');
     const addr = server.address();
     assert.ok(addr && typeof addr === 'object');
-    const ledger = new Ledger(':memory:', { workers: 2, queue: 4 });
+    const ledger = new Ledger(':memory:');
+    ledger.configure({ workers: 2, queue: 4 }, 'demo');
     const execute = piExecutor({
       baseUrl: 'http://127.0.0.1:' + addr.port + '/v1',
       apiKey: 'test',
@@ -65,6 +67,15 @@ test(
     assert.equal(d.get('b', other).status, 'completed');
     assert.equal(d.submit('a', order).status, 'unknown');
     assert.throws(() => process.kill(-ownPid, 0), { code: 'ESRCH' });
-    assert.ok(ledger.reconcile(victim));
+    assert.ok(
+      await ledger.reconcile(
+        victim,
+        releaseChecks({
+          model: 'demo',
+          baseUrl: 'http://127.0.0.1:' + addr.port + '/v1',
+          apiKey: 'test',
+        }),
+      ),
+    );
   },
 );

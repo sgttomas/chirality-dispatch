@@ -72,7 +72,7 @@ export type Observation =
       kind: 'compaction';
       data: { phase: 'start' | 'end'; reason: string; aborted?: boolean };
     }
-  | { origin: 'pi'; kind: 'error'; data: { reason: string } };
+  | { origin: 'pi'; kind: 'error'; data: { reason: string; tool?: string } };
 export type TaskEvent = Identity & { sequence: number } & Observation;
 export type TaskOutcome = {
   snapshot?: string;

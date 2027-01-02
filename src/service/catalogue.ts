@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server';
+import { examine } from '../threads/examine.ts';
 import { taskViews } from '../threads/result.ts';
 import { threadViews, type SessionSource } from '../threads/read.ts';
 import type { Dispatch } from '../dispatch.ts';
@@ -12,6 +13,7 @@ import {
   threadRequest,
   directRequest,
   directDescription,
+  examineDescription,
 } from './protocol.ts';
 
 function respond(call: () => object) {
@@ -37,6 +39,11 @@ export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSou
     'direct_task',
     { description: directDescription, inputSchema: directRequest },
     (input) => respond(() => dispatch.directTask(scope, input)),
+  );
+  server.registerTool(
+    'examine_task',
+    { description: examineDescription, inputSchema: taskJob, annotations: { readOnlyHint: true } },
+    ({ job_id }) => respond(() => examine(dispatch.ledger, scope, job_id)),
   );
   server.registerTool(
     'find_tasks',

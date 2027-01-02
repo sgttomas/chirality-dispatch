@@ -1,3 +1,4 @@
+import { exitedLaunch } from './release-fixture.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker, workerData, parentPort, isMainThread } from 'node:worker_threads';
@@ -115,9 +116,10 @@ if (isMainThread)
     const queued = waiting.find((r) => r.view.status === 'queued').view;
     const id = starters[winner].view.job_id;
     assert.ok(l.start(id));
+    const checks = await exitedLaunch(l, id, calls[winner]!.scope);
     l.recover();
     assert.equal(l.claim(), undefined);
-    assert.ok(l.reconcile(id));
+    assert.ok(await l.reconcile(id, checks));
     const promoted = await race(path, {}, {});
     assert.deepEqual(
       promoted.filter(Boolean).map((r) => r.id),

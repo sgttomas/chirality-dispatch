@@ -13,6 +13,7 @@ import {
   threadRequest,
   directRequest,
   directDescription,
+  examineDescription,
 } from '../../src/service/protocol.ts';
 import { connection, type Attempt } from './pending.ts';
 
@@ -278,6 +279,7 @@ server.registerTool(
 );
 
 for (const [name, description] of [
+  ['examine_task', examineDescription],
   ['task_status', 'Read a small status and the selected worker settings.'],
   [
     'cancel_task',

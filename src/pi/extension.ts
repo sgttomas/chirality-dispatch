@@ -1,27 +1,23 @@
-import { constants } from 'node:fs';
-import { open, realpath } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { SettingsManager, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { z } from 'zod';
+import { taskInput } from '../brief/index.ts';
+import { readSource, readMaterial } from './materials.ts';
 import { registerAsk } from './directions.ts';
 import { requestStarted, requestReceived } from '../inference/receipts.ts';
 
-export async function readSource(workspace: string, path: string) {
-  if (!path || isAbsolute(path) || path.split('/').includes('..')) throw Error('Invalid path');
-  const file = join(await realpath(workspace), path);
-  if ((await realpath(file)) !== file) throw Error('Invalid path');
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    if (!(await handle.stat()).isFile()) throw Error('Invalid type');
-    return await handle.readFile('utf8');
-  } finally {
-    await handle.close();
-  }
-}
+export { readSource };
 
 export default function taskTools(pi: ExtensionAPI) {
   const workspace = process.env.DISPATCH_WORKSPACE!;
+  const materials =
+    process.env.DISPATCH_MATERIALS === '1'
+      ? taskInput.shape.materials.parse(
+          JSON.parse(readFileSync(join(process.env.PI_CODING_AGENT_DIR!, 'materials.json'), 'utf8')),
+        )
+      : undefined;
   pi.on('session_start', (_, ctx) => {
     const settings = SettingsManager.create(ctx.cwd, process.env.PI_CODING_AGENT_DIR, {
       projectTrusted: ctx.isProjectTrusted(),
@@ -32,6 +28,7 @@ export default function taskTools(pi: ExtensionAPI) {
     pi.appendEntry('dispatch-session', {
       ...JSON.parse(process.env.DISPATCH_TURN!),
       workspace,
+      materials,
       tools,
       schemas: tools.map((name) => {
         const tool = definitions.find((definition) => definition.name === name)!;
@@ -66,6 +63,7 @@ export default function taskTools(pi: ExtensionAPI) {
     parameters: Type.Object({ path: Type.String() }, { additionalProperties: false }),
     async execute(operation, args) {
       pi.appendEntry('dispatch-read', { operation, name: 'read', effect: 'read' });
+      if (materials) return readMaterial(workspace, args.path, materials);
       try {
         const text = await readSource(workspace, args.path);
         return { content: [{ type: 'text', text }], details: { path: args.path } };

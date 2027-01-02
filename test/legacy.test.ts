@@ -220,6 +220,7 @@ test(
     const clients: Client[] = [];
     async function start(directory: string) {
       const ledger = new Ledger(join(directory, 'dispatch.sqlite'));
+      ledger.configure({ workers: 1, queue: 0 }, settings.model);
       ledger.recover();
       const execute = piExecutor(settings, directory);
       const dispatch = new Dispatch(ledger, async (order, ...args) => {

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { consistentEffects, releaseTarget, resolution, type ReleaseChecks } from './journal/release.ts';
 import { Admission } from './admission.ts';
 import type { Capacity, Priority } from './capacity/index.ts';
 import type { Inspect, Target } from './journal/continuation.ts';
@@ -185,6 +187,9 @@ export class Ledger {
   searchTasks(scope: string, query: TaskSearch) {
     return this.tasks.search(scope, query);
   }
+  threadHistory(scope: string, thread: string) {
+    return this.tasks.threadMetadata(scope, thread)?.history;
+  }
   threadEntries(scope: string, query: ThreadRead) {
     return this.tasks.entries(scope, query);
   }
@@ -202,10 +207,24 @@ export class Ledger {
       return true;
     });
   }
-  // Local evidence can settle an individual effect. Release needs a separate idle check.
+  // The operator selects a local job. An effect decision must also name the
+  // complete recorded call and can never clear the reservation.
+  resolveOperation(id: string, report: unknown) {
+    const value = resolution.safeParse(report).data;
+    if (!value || value.job !== id) return false;
+    const row = this.find(id);
+    if (!row) return false;
+    const { outcome, evidence, ...call } = value;
+    return this.reconcileEffect(row.scope, call, outcome, evidence);
+  }
   reconcileEffect(scope: string, call: EffectCall, outcome: Receipt, evidence: string) {
     return this.transaction(() => {
-      if (!evidence.trim() || !this.effects.settle(scope, call, outcome, 'operator')) return false;
+      if (
+        !evidence.trim() ||
+        !consistentEffects(this.db, call.job) ||
+        !this.effects.settle(scope, call, outcome, 'operator')
+      )
+        return false;
       this.event(call.job, 'operation_reconciled', { ...call, outcome, evidence });
       return true;
     });
@@ -270,9 +289,12 @@ export class Ledger {
       .get()!;
     return Number(held) - unsent < Math.min(this.ceiling(), Number(workers));
   }
+  recordedModel(id: string) {
+    return this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id)?.model;
+  }
   proofModelMatches(id: string) {
-    const row = this.db.prepare('SELECT model FROM job_models WHERE job=?').get(id);
-    return !row || row.model === this.admission.proofModel();
+    const model = this.recordedModel(id);
+    return model === undefined || model === this.admission.proofModel();
   }
   order(id: string): Order {
     const row = this.db.prepare('SELECT input FROM jobs WHERE id=?').get(id)!;
@@ -680,9 +702,24 @@ export class Ledger {
       return unsent;
     });
   }
-  reconcile(id: string) {
+  async reconcile(id: string, checks: ReleaseChecks) {
+    const target = releaseTarget(this.db, id);
+    if (
+      !target ||
+      this.effects.unresolved(id) ||
+      checks?.exited(target.pid) !== true ||
+      (await checks.idle()) !== true
+    )
+      return false;
+    // Do not hold a write lock during the probe. Compare the launch and
+    // evidence again under the lock before consuming this one reservation.
     return this.transaction(() => {
-      if (this.effects.unresolved(id)) return false;
+      if (
+        !isDeepStrictEqual(target, releaseTarget(this.db, id)) ||
+        this.effects.unresolved(id) ||
+        checks.exited(target.pid) !== true
+      )
+        return false;
       if (
         !this.db
           .prepare(
@@ -699,7 +736,12 @@ export class Ledger {
         this.save(id, t);
         this.event(id, 'effect_reconciled', t.effect);
       }
-      this.event(id, 'operator_confirmed_idle');
+      this.event(id, 'operator_confirmed_idle', {
+        pid: target.pid,
+        launchSequence: target.sequence,
+        groupExited: true,
+        serverIdle: true,
+      });
       return true;
     });
   }
