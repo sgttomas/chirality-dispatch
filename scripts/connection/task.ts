@@ -6,6 +6,8 @@ import { z } from 'zod';
 import {
   resultRequest,
   taskInput,
+  attemptInput,
+  followInput,
   taskJob,
   findRequest,
   threadRequest,
@@ -60,10 +62,13 @@ async function submit(entry: Attempt) {
       if (entry.job_id) return call(client, 'task_status', { job_id: entry.job_id });
       const initial =
         entry.status === 'pending'
-          ? await call(client, 'start_task', request)
+          ? await call(client, 'predecessor' in input ? 'follow_up_task' : 'start_task', request)
           : { status: entry.status, reason: entry.reason };
       let result: Reply = initial;
-      if (!result.job_id && ['busy', 'refused', 'conflict'].includes(String(result.status))) {
+      if (
+        !result.job_id &&
+        ['busy', 'refused', 'conflict', 'not_found'].includes(String(result.status))
+      ) {
         store.record({
           ...entry,
           status: String(result.status),
@@ -88,7 +93,7 @@ async function submit(entry: Attempt) {
   }
 }
 
-const recovery = z.strictObject({ attempt_id: z.uuid().optional(), expected: taskInput.optional() });
+const recovery = z.strictObject({ attempt_id: z.uuid().optional(), expected: attemptInput.optional() });
 async function recover({ attempt_id, expected }: z.infer<typeof recovery>) {
   const entries = store.attempts(attempt_id);
   if (!entries.length) return { status: 'not_found' };
@@ -100,6 +105,9 @@ async function recover({ attempt_id, expected }: z.infer<typeof recovery>) {
         time,
         status,
         brief: input.brief,
+        ...('predecessor' in input
+          ? { predecessor: input.predecessor, expected_turn: input.expected_turn }
+          : {}),
         job_id,
       })),
     };
@@ -231,7 +239,7 @@ server.registerTool(
   'read_thread',
   {
     description:
-      'Read ordered events for a thread_id, optionally by kind or sequence. Repeat filters with next as cursor, or use position for later changes. Assemble large events with assemble true from an event boundary, or join fragment.text by offset and parse the JSON. Check history and session separately.',
+      'Read ordered events for a thread_id, optionally by kind or sequence. Repeat filters with next as cursor, or use position for later changes. Assemble large events with assemble true from an event boundary, or join fragment.text by offset and parse the JSON. Check history, session and continuation separately.',
     inputSchema: threadRequest.extend({ assemble: z.boolean().optional() }),
     annotations: { readOnlyHint: true },
   },
@@ -245,6 +253,16 @@ server.registerTool(
     description:
       'Start a NEW independent TASK. Omit model or effort for the corresponding owner default. Set queue true to allow waiting. For any uncertain reply use recover_task instead.',
     inputSchema: taskInput,
+  },
+  (input) => respond(() => submit(store.begin(input))),
+);
+
+server.registerTool(
+  'follow_up_task',
+  {
+    description:
+      'Request a new job in the same TASK thread. Take predecessor and expected_turn from read_thread.continuation. Recover uncertain replies with recover_task. If incompatible, explain the reason and let the caller decide whether to start fresh.',
+    inputSchema: followInput,
   },
   (input) => respond(() => submit(store.begin(input))),
 );

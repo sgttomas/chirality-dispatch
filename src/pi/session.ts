@@ -1,6 +1,7 @@
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { parseSessionEntries, SessionManager } from '@earendil-works/pi-coding-agent';
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent';
 
 export type SessionBinding = {
   scope: string;
@@ -43,4 +44,82 @@ export function inspectSession(scope: string, binding: SessionBinding) {
     return 'uncertain';
   }
   return 'uncertain';
+}
+
+export class Incompatible extends Error {}
+
+export function workspaceId(path: string) {
+  try {
+    const info = statSync(path, { bigint: true });
+    if (info.isDirectory()) return [info.dev, info.ino, info.birthtimeNs].join(':');
+  } catch {
+    // Do not send filesystem errors to the caller.
+  }
+  throw new Incompatible('workspace_changed');
+}
+
+export function digest(bytes: Buffer | string) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+export function latestLaunch(entries: SessionEntry[]) {
+  const marker = entries.findLast(
+    (entry) => entry.type === 'custom' && entry.customType === 'dispatch-session',
+  );
+  if (marker?.type !== 'custom' || !marker.data || typeof marker.data !== 'object')
+    throw new Incompatible('session_mismatch');
+  return marker.data as Record<string, unknown>;
+}
+
+type Previous = Omit<SessionBinding, 'scope' | 'expired'> & {
+  job: string;
+  turn: number;
+  launch?: string;
+  snapshot: string;
+};
+
+// A matching filename or header does not establish that this is the transcript
+// committed at the end of the expected job. Check it before every use.
+export function savedSession(binding: Previous) {
+  const { sessionDir, thread, job, turn, workspace, launch, snapshot } = binding;
+  try {
+    const dir = realpathSync(sessionDir);
+    const names = readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
+    if (!names.length) throw new Incompatible('session_missing');
+    if (names.length !== 1 || !lstatSync(join(dir, names[0]!)).isFile())
+      throw new Incompatible('session_mismatch');
+    const file = SessionManager.findById(dir, thread, dir);
+    if (!file || realpathSync(dirname(file)) !== dir) throw new Incompatible('session_mismatch');
+    const bytes = readFileSync(file);
+    if (digest(bytes) !== snapshot) throw new Incompatible('session_mismatch');
+    const parsed = parseSessionEntries(bytes.toString('utf8'));
+    const header = parsed[0];
+    if (header?.type !== 'session' || header.id !== thread || realpathSync(header.cwd) !== dir)
+      throw new Incompatible('session_mismatch');
+    const entries = parsed.filter((entry) => entry.type !== 'session');
+    const prior = latestLaunch(entries);
+    if (
+      prior.thread !== thread ||
+      prior.job !== job ||
+      prior.turn !== turn ||
+      (launch !== undefined && prior.launch !== launch)
+    )
+      throw new Incompatible('session_mismatch');
+    if (prior.workspace !== workspace || prior.workspaceId !== workspaceId(workspace))
+      throw new Incompatible('workspace_changed');
+    return { file, bytes, entries, prior };
+  } catch (e) {
+    if (e instanceof Incompatible) throw e;
+    throw new Incompatible(
+      (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'session_missing' : 'session_unavailable',
+    );
+  }
+}
+
+export function resumeIssue(binding: Previous & { launch: string }): string | undefined {
+  try {
+    savedSession(binding);
+  } catch (e) {
+    return e instanceof Incompatible ? e.message : 'session_unavailable';
+  }
 }

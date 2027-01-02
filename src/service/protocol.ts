@@ -5,9 +5,15 @@ export { taskInput };
 export const taskPath = '/task/v1/mcp';
 export const taskJob = z.strictObject({ job_id: z.uuid() });
 export const submission = taskInput.extend({ client_request_id: z.uuid() });
+export const followInput = taskInput.extend({
+  predecessor: z.uuid(),
+  expected_turn: z.int().positive(),
+});
+export const attemptInput = z.union([taskInput, followInput]);
+export const followSubmission = followInput.extend({ client_request_id: z.uuid() });
 export const statusRequest = taskJob
   .partial()
-  .extend({ request: submission.optional() })
+  .extend({ request: z.union([submission, followSubmission]).optional() })
   .refine(
     ({ job_id, request }) => (job_id === undefined) !== (request === undefined),
     'Supply only a job ID or the original submission',

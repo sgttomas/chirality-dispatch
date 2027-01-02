@@ -4,7 +4,8 @@ import { Ledger, type View, type Outcome } from './ledger.ts';
 import type { Order } from './register.ts';
 import type { Control, Selection, Focus, FollowAction } from './review.ts';
 import { recheckBrief, type ProjectPolicy, type TaskInput } from './brief/index.ts';
-import type { TaskReceipt } from './journal/tasks.ts';
+import { changedContext, type Target, type Inspect } from './journal/continuation.ts';
+import type { Binding, TaskReceipt } from './journal/tasks.ts';
 import type { Instruction } from './journal/directions.ts';
 import type { Execute, ExecuteTask, TaskEvent, EffectCall, TaskDirection } from './worker.ts';
 export type { Execute };
@@ -12,6 +13,7 @@ export type { Execute };
 type TaskRuntime = {
   policy: (scope: string) => ProjectPolicy | undefined;
   execute: ExecuteTask;
+  inspect?: Inspect;
   questionMs?: number;
 };
 
@@ -55,12 +57,34 @@ export class Dispatch {
     for (const { scope, id } of unsent) this.unsent.set(id, scope);
     this.resume(Date.now());
   }
-  submitTask(scope: string, key: string, input: TaskInput): TaskReceipt {
+  followTask(scope: string, key: string, input: TaskInput, target: Target) {
+    return this.submitTask(scope, key, input, target);
+  }
+  submitTask(scope: string, key: string, input: TaskInput, target?: Target): TaskReceipt {
     const policy = this.tasks?.policy(scope);
     if (!policy || this.stopping) return { status: 'unavailable' };
-    const { view, created } = this.ledger.submitTask(scope, key, input, policy);
+    const { view, created } = this.ledger.submitTask(
+      scope,
+      key,
+      input,
+      policy,
+      target,
+      this.tasks?.inspect,
+    );
     if (created) this.launch(scope, view.job_id!);
     return view;
+  }
+  continuationIssue(scope: string, job: string, successor?: Binding) {
+    const prior = this.ledger.taskBinding(scope, job);
+    if (!prior) return 'stale_predecessor';
+    const policy = this.tasks?.policy(scope);
+    if (!policy) return 'access_removed';
+    const change =
+      changedContext(prior.brief, policy) ?? (successor && changedContext(prior.brief, successor.brief));
+    if (change) return change;
+    const authorized = recheckBrief(prior.brief, policy);
+    if (!authorized.ok) return authorized.reason;
+    return this.ledger.continuationIssue(scope, prior, this.tasks?.inspect, successor);
   }
   directTask(scope: string, input: Instruction) {
     const active = this.active.get(input.job_id);
@@ -245,9 +269,16 @@ export class Dispatch {
           if (control.signal.aborted) result = { clean: true };
           else if (task) {
             const policy = this.tasks?.policy(scope);
-            const check = policy
-              ? recheckBrief(task.brief, policy)
-              : { ok: false as const, reason: 'access_removed' };
+            const issue = task.predecessor
+              ? this.continuationIssue(scope, task.predecessor, task)
+              : task.turn !== 1 || task.resume
+                ? 'stale_predecessor'
+                : undefined;
+            const check = issue
+              ? { ok: false as const, reason: issue }
+              : policy
+                ? recheckBrief(task.brief, policy)
+                : { ok: false as const, reason: 'access_removed' };
             const matches = (call: EffectCall) =>
               call.job === id &&
               call.thread === task.thread &&

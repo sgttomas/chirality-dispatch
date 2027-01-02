@@ -15,6 +15,7 @@ import { hash, listener } from '../src/http.ts';
 import { Ledger } from '../src/ledger.ts';
 import type { ProjectPolicy } from '../src/brief/index.ts';
 import { connection, pending } from '../scripts/connection/pending.ts';
+import { connect } from '../scripts/client.ts';
 
 const bridge = fileURLToPath(new URL('../scripts/connection/task.ts', import.meta.url));
 const token = randomUUID();
@@ -83,17 +84,20 @@ test('registration requires a private credential and pending directory on the au
   assert.throws(() => connection(url, file, path));
 });
 
-test('a sample follow-up envelope preserves its predecessor and own attempt without exposing another operation', (t) => {
+test('follow-ups have separate durable attempts and keep older assignment files readable', (t) => {
   const path = directory(t);
   const reopen = () => connection('https://example.invalid/task/v1/mcp', join(path, 'local'), path);
   const entry = { brief: 'Check again.', predecessor: randomUUID(), expected_turn: 1 };
-  const one = pending(entry);
-  const two = pending(entry);
+  const original = reopen().begin({ brief: entry.brief });
+  const one = reopen().begin(entry);
+  const two = reopen().begin(entry);
   assert.notEqual(one.client_request_id, two.client_request_id);
-  for (const request of [one, two]) reopen().save(request.attempt_id + '.sample', request);
-  for (const request of [one, two])
-    assert.deepEqual(reopen().read(request.attempt_id + '.sample'), request);
-  assert.deepEqual(reopen().attempts(), []);
+  for (const request of [original, one, two])
+    assert.deepEqual(reopen().attempts(request.attempt_id), [request]);
+  assert.equal(reopen().attempts().length, 3);
+  const legacy = readdirSync(path).filter((name) => name.endsWith('.attempt'));
+  assert.equal(legacy.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(path, legacy[0]!), 'utf8')), original);
 });
 
 test(
@@ -323,6 +327,7 @@ test(
       'cancel_task',
       'direct_task',
       'find_tasks',
+      'follow_up_task',
       'read_thread',
       'recover_task',
       'start_task',
@@ -402,6 +407,186 @@ test(
     assert.deepEqual(positions, [0, 4096, 4096, 8192]);
     assert.equal(starts.length, 5);
     assert.equal(launches.filter((id) => id === found.job_id).length, 1);
+  },
+);
+
+test(
+  'two bridges race for a successor and recover its lost receipt with the original choices',
+  { timeout: 30_000 },
+  async (t) => {
+    const path = directory(t);
+    const first = { model: 'original', effort: 'low' } as const;
+    const changed = { model: 'replacement', effort: 'high' } as const;
+    const policy: ProjectPolicy = {
+      workspace: path,
+      duties: 'Compare.',
+      rules: 'No edits.',
+      tools: [],
+      defaults: first,
+      permitted: [first, changed],
+      supported: [first, changed],
+    };
+    const ledger = new Ledger(':memory:', { workers: 1, queue: 4 });
+    const launches: { job: string; thread: string; turn: number; model: string; effort: string }[] = [];
+    const original = '🧭'.repeat(4500) + 'First decision.';
+    const dispatch = new Dispatch(ledger, async () => assert.fail(), 300_000, 1500, {
+      policy: () => policy,
+      inspect: (_scope, prior, snapshot) => (snapshot === prior.launch ? undefined : 'session_mismatch'),
+      execute: async ({ job, thread, turn, launch, brief }, _, record) => {
+        launches.push({ job, thread, turn, model: brief.model, effort: brief.effort });
+        const answer = turn === 1 ? original : 'Revised decision.';
+        record('event', {
+          job,
+          thread,
+          turn,
+          launch,
+          sequence: 1,
+          origin: 'worker',
+          kind: 'message',
+          data: { role: 'assistant', text: answer, stop: 'stop', hasToolCall: false },
+        });
+        return { clean: true, stop: 'stop', answer, snapshot: launch };
+      },
+    });
+    t.after(async () => {
+      await dispatch.stop();
+      ledger.close();
+    });
+    const endpoint = await serve(
+      t,
+      listener(dispatch, [
+        { client: 'caller', project: 'shared', sha256: hash(token), task: { ...policy, version: 1 } },
+      ]),
+    );
+    const sdk = await connect(endpoint, token);
+    t.after(() => sdk.close());
+    const parent = await sdk.call('start_task', { client_request_id: randomUUID(), brief: 'Review.' });
+    const predecessor = parent.job_id!;
+    assert.equal((await sdk.call('task_status', { job_id: predecessor })).status, 'completed');
+    const thread = launches[0]!.thread;
+    const input = { predecessor, expected_turn: 1, brief: 'Reconsider.', queue: true };
+    ledger.throttle(0);
+
+    // Hold both submissions at the wire until both bridges have persisted their attempts.
+    const ready = Promise.withResolvers<void>();
+    const sends: string[] = [];
+    const lookups: string[] = [];
+    let winner: { key: string; job: string } | undefined;
+    const url = await serve(
+      t,
+      createServer(async (req, res) => {
+        if (req.method !== 'POST') return res.writeHead(405).end();
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const { params } = JSON.parse(body);
+        const key = params?.name === 'follow_up_task' ? params.arguments.client_request_id : undefined;
+        if (key) {
+          const entry = store.attempts().find((a) => a.client_request_id === key);
+          assert.equal(entry?.status, 'pending');
+          assert.deepEqual(entry.input, input);
+          assert.deepEqual(params.arguments, { ...input, client_request_id: key });
+          sends.push(key);
+          if (sends.length === 2) ready.resolve();
+          await ready.promise;
+        }
+        if (params?.name === 'task_status' && params.arguments.request) {
+          const { client_request_id, ...saved } = params.arguments.request;
+          assert.deepEqual(saved, input);
+          lookups.push(client_request_id);
+        }
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          body,
+          headers: {
+            authorization: req.headers.authorization!,
+            accept: 'application/json, text/event-stream',
+            'content-type': 'application/json',
+            'mcp-protocol-version': String(req.headers['mcp-protocol-version'] ?? '2025-11-25'),
+          },
+        });
+        const data = await response.text();
+        if (key && !winner) {
+          const result = JSON.parse(data).result.structuredContent;
+          if (result.status === 'queued') {
+            winner = { key, job: result.job_id };
+            return res.destroy();
+          }
+        }
+        res.writeHead(response.status, { 'content-type': 'application/json' }).end(data);
+      }),
+    );
+    const store = connection(url, join(path, 'local'), path);
+    const callers = await Promise.all([stdio(t, url, path), stdio(t, url, path)]);
+    const replies = await Promise.all(callers.map((c) => c.call('follow_up_task', input)));
+    assert.deepEqual(replies.map((r) => r.status).sort(), ['conflict', 'unavailable']);
+    assert.equal(replies.find((r) => r.status === 'conflict')!.reason, 'stale_predecessor');
+    assert.equal(new Set(sends).size, 2);
+    assert.ok(winner);
+    const { key, job } = winner;
+    assert.notEqual(job, predecessor);
+    assert.deepEqual(
+      lookups,
+      sends.filter((id) => id !== key),
+    );
+    await Promise.all(callers.map((c) => c.client.close()));
+    policy.defaults = changed;
+    const { call } = await stdio(t, url, path);
+    const decision = await call('recover_task');
+    assert.equal(decision.status, 'ambiguous');
+    const attempts = decision.attempts as Record<string, unknown>[];
+    assert.equal(attempts.length, 2);
+    for (const a of attempts) {
+      assert.equal(a.predecessor, predecessor);
+      assert.equal(a.expected_turn, 1);
+    }
+    const attempt_id = attempts.find((a) => a.status === 'pending')!.attempt_id;
+    assert.equal(attempt_id, replies.find((r) => r.status === 'unavailable')!.attempt_id);
+    const request = { ...input, client_request_id: key };
+    const standalone = { brief: input.brief, queue: input.queue };
+    assert.deepEqual(await call('recover_task', { attempt_id, expected: standalone }), {
+      status: 'conflict',
+    });
+    assert.deepEqual(await sdk.call('start_task', { ...standalone, client_request_id: key }), {
+      status: 'conflict',
+    });
+    for (const change of [
+      { predecessor: job },
+      { expected_turn: 2 },
+      { model: changed.model },
+      { effort: changed.effort },
+      { model: first.model },
+      { queue: false },
+    ]) {
+      const expected = { ...input, ...change };
+      assert.deepEqual(await call('recover_task', { attempt_id, expected }), { status: 'conflict' });
+      assert.deepEqual(await sdk.call('follow_up_task', { ...request, ...change }), {
+        status: 'conflict',
+      });
+    }
+    assert.equal(sends.length, 2);
+    const receipt = await call('recover_task', { attempt_id, expected: input });
+    const queued = { ...first, status: 'queued', job_id: job, thread_id: thread, turn: 2, predecessor };
+    assert.deepEqual(receipt, { ...queued, attempt_id });
+    assert.deepEqual(await sdk.call('task_status', { request }), queued);
+    assert.equal(sends.length, 3);
+    assert.equal(sends.at(-1), key);
+    assert.equal(launches.length, 1);
+    ledger.throttle(1);
+    dispatch.tick();
+    const completed = await call('recover_task', { attempt_id });
+    assert.deepEqual(completed, { ...receipt, status: 'completed' });
+    // A fragment belongs to the selected job. Continuation still points at the newest turn.
+    const earlier = await call('read_thread', { thread_id: thread, sequence: 1, assemble: true });
+    assert.equal(earlier.job_id, predecessor);
+    const entry = (earlier.events as { job: string; data: { text: string } }[])[0]!;
+    assert.equal(entry.job, predecessor);
+    assert.equal(entry.data.text, original);
+    assert.deepEqual(earlier.continuation, { predecessor: job, expected_turn: 2, available: true });
+    assert.equal(sends.length, 3);
+    assert.deepEqual(launches, [
+      { job: predecessor, thread, turn: 1, ...first },
+      { job, thread, turn: 2, ...first },
+    ]);
   },
 );
 

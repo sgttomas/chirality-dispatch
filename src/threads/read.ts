@@ -2,12 +2,29 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { Ledger } from '../ledger.ts';
 import type { TaskEntry, TaskSearch, ThreadRead } from '../journal/tasks.ts';
-import { inspectSession } from '../pi/session.ts';
+import type { Inspect } from '../journal/continuation.ts';
+import { inspectSession, resumeIssue } from '../pi/session.ts';
 
 export type SessionSource = {
   stateDir: string;
   expired?: (scope: string, thread: string) => boolean;
 };
+
+export function sessionInspector(source: SessionSource): Inspect {
+  return (scope, prior, snapshot) => {
+    if (source.expired?.(scope, prior.thread)) return 'session_expired';
+    const { thread, job, turn, launch, brief } = prior;
+    return resumeIssue({
+      thread,
+      job,
+      turn,
+      launch,
+      snapshot,
+      workspace: brief.workspace,
+      sessionDir: join(source.stateDir, 'sessions', thread),
+    });
+  };
+}
 
 // A position identifies a selection, never an authorization. Every page must
 // independently resolve its TASK and scope in the journal.
@@ -22,7 +39,12 @@ const invalid = { status: 'invalid_position' };
 type Search = Omit<TaskSearch, 'snapshot' | 'offset' | 'limit'> & { cursor?: string; limit?: number };
 type Read = Omit<ThreadRead, 'after' | 'limit'> & { cursor?: string; limit?: number };
 
-export function threadViews(ledger: Ledger, scope: string, source?: SessionSource) {
+export function threadViews(
+  ledger: Ledger,
+  scope: string,
+  source?: SessionSource,
+  issue?: (job: string) => string | undefined,
+) {
   function find({ cursor, limit = 20, brief, status, since }: Search) {
     const selection = ['find', scope, brief, status, since];
     const [snapshot, raw] = cursor?.split('.') ?? [];
@@ -49,6 +71,8 @@ export function threadViews(ledger: Ledger, scope: string, source?: SessionSourc
       tasks.push({
         job_id: row.job,
         thread_id: row.thread,
+        turn: row.turn,
+        ...(row.predecessor ? { predecessor: row.predecessor } : {}),
         brief: text,
         status: row.status,
         activity: new Date(Number(row.at)).toISOString(),
@@ -79,6 +103,7 @@ export function threadViews(ledger: Ledger, scope: string, source?: SessionSourc
       return invalid;
 
     const events: TaskEntry[] = [];
+    let job = page.job;
     let room = 8192,
       more = false,
       fragment;
@@ -91,14 +116,15 @@ export function threadViews(ledger: Ledger, scope: string, source?: SessionSourc
       const entry: TaskEntry = JSON.parse(text);
       if (
         entry.thread !== thread_id ||
-        entry.job !== page.job ||
-        entry.turn !== page.turn ||
-        entry.launch !== page.launch ||
+        entry.job !== row.job ||
+        entry.turn !== row.turn ||
+        entry.launch !== row.launch ||
         entry.sequence !== row.sequence
       )
         throw Error('Mismatched journal entry');
       if (offset && (entry.sequence !== after + 1 || offset >= text.length)) return invalid;
       if (offset || text.length > room) {
+        job = entry.job;
         let end = Math.min(text.length, offset + room);
         if (end < text.length && /[\ud800-\udbff]/.test(text.charAt(end - 1))) end--;
         fragment = {
@@ -136,10 +162,27 @@ export function threadViews(ledger: Ledger, scope: string, source?: SessionSourc
         // Unavailable local observations cannot suppress retained journal history.
       }
     }
+    let reason: string | undefined;
+    try {
+      reason = issue?.(page.job);
+    } catch {
+      // Inspection can fail independently of the requested retained events.
+      reason = 'session_unavailable';
+    }
     return {
       status: 'ok',
       thread_id,
-      job_id: page.job,
+      job_id: job,
+      ...(issue
+        ? {
+            continuation: {
+              predecessor: page.job,
+              expected_turn: page.turn,
+              available: !reason,
+              ...(reason ? { reason } : {}),
+            },
+          }
+        : {}),
       history: page.missing ? 'missing' : page.through ? 'present' : 'empty',
       session,
       events,

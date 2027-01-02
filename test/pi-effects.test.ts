@@ -307,6 +307,15 @@ async function exercise(t: TestContext, scenario: (typeof cases)[number]) {
     dispatch = start();
     dispatch.recover(new Set([scope]), new Set([scope]));
     assert.deepEqual(dispatch.submitTask(scope, key, input), result);
+    assert.deepEqual(
+      dispatch.followTask(
+        scope,
+        randomUUID(),
+        { brief: 'Recheck.', queue: true },
+        { predecessor: job, expected_turn: 1 },
+      ),
+      { status: 'refused', reason: 'reconcile_locally' },
+    );
     assert.notEqual(ledger.taskResult(scope, job)?.complete, true);
     assert.equal(ledger.submitTask(scope, randomUUID(), input, policy).view.status, 'busy');
     assert.equal(ledger.reconcile(job), false);

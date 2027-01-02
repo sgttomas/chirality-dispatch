@@ -2,7 +2,7 @@
 
 Dispatch accepts a plain assignment, runs an independent stock Pi session
 and returns its answer. A second caller on the same connection can find
-the assignment and inspect its recorded events. Use only disposable
+the assignment, inspect its recorded events and request a correction. Use only disposable
 synthetic materials in a trusted project. Everyone using the connection shares access. A caller
 can send the answer to its own provider. This exercise grants no installation,
 project write or release authority.
@@ -114,6 +114,7 @@ assess the handoff without manual identifiers.
 | Bridge operation | Use |
 | --- | --- |
 | `start_task` | Send `{"brief":"Compare A.txt and B.txt at revision 1.","effort":"low","queue":true}` for a new assignment. Every new call gets a new attempt. |
+| `follow_up_task` | Request a correction with a new brief and the `predecessor` and `expected_turn` from `read_thread.continuation`. |
 | `recover_task` | Send `{}` after a lost reply. With several attempts the bridge lists the brief, time, last recorded state and attempt reference without sending anything. Select the intended `attempt_id` from that list. Optional `expected` must match the entire original input. |
 | `find_tasks` | Search accepted work with optional `brief`, `status` and `since` filters. |
 | `read_thread` | Use a returned `thread_id` to read ordered events, optionally selecting a `kind` or a single `sequence`. |
@@ -122,7 +123,7 @@ assess the handoff without manual identifiers.
 | `direct_task` | Answer, steer or stop the active turn. Check `task_status` for the current `turn`, open question and instruction dispositions. |
 | `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. During cleanup check status until resolution or `unknown`. |
 
-The service offers seven TASK operations. The bridge adds `recover_task`
+The service offers eight TASK operations. The bridge adds `recover_task`
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -147,7 +148,7 @@ capacity limits, rotation, deadlines and supervision as the proof. Only
 compatible same-model claims can run together. Unavailable pressure can
 reduce concurrency and cannot lift a previous stop.
 
-Each launch uses a fresh private Pi working directory, explicit provider
+Each launch uses a fresh private Pi home, explicit provider
 and effort, no ambient instructions and only the tools explicitly enabled
 by the project. The configured workspace must contain only intended
 synthetic materials. There is no OS sandbox. This profile uses an 8,192
@@ -185,7 +186,7 @@ sighting on the assigned model can establish the cancellation witness.
 
 The [six proof tools](../README.md#try-it-in-t3-code) remain at `/mcp`
 with the original [bridge](../scripts/t3.ts). Without a `task` setting a
-client has only the proof route. Follow-ups, project writes, usage reporting
+client has only the proof route. Project writes, usage reporting
 and representative operating limits remain outside this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
 for native comparison, retention, compatibility and turnover.
 
@@ -232,6 +233,75 @@ A page can be shorter to accommodate large entries.
   Only explicit expiry evidence gives `expired`, exercised here with an
   injected fixture. None of these observations authorizes continuation.
   Reads launch no worker and add nothing to the prompt.
+
+## Continue a completed TASK
+
+For a correction, find the original job, read its result and check the
+thread. Keep the identifiers in the caller. Use the latest
+`read_thread.continuation` to identify the job and turn that the correction
+would follow. If `available` is true and that is the intended predecessor,
+send the project bridge a `follow_up_task` request such as
+
+```json
+{"predecessor":"<job UUID>","expected_turn":1,"brief":"Reconsider the start date using the evidence already read."}
+```
+
+A follow-up takes the same assignment fields as `start_task`. Omissions
+use current owner defaults. A compatible request must resolve to the
+previous model and effort and remain permitted and supported. For a direct
+service request include a fresh `client_request_id`. The bridge persists
+the attempt before sending. After an uncertain reply use `recover_task`
+with the intended attempt. Repeating either submission tool through the
+bridge expresses new intent. Older bridges can still recover independent
+assignments and read both answers. Use the updated bridge to recover
+follow-up attempts.
+
+The winner gets its own `job_id`, the same `thread_id` and the next
+`turn`. Only one successor can claim a predecessor. A competing caller
+gets `conflict` with `stale_predecessor`. Recheck the thread before taking
+further action. An exact retry recovers its original receipt and selections
+even after defaults change. Changing the target, queue choice or any
+assignment field under that key conflicts.
+
+Read each job's answer with its own `task_result`. The thread's event
+sequence and each reader's positions span turns. On a fragmented event,
+`job_id` identifies the event's job even when `continuation.predecessor`
+has advanced. Check the job, turn and origin on each event.
+
+### When continuation is unavailable
+
+The current assessment describes the stored predecessor. Dispatch checks
+the requested selection and rechecks compatibility at launch, including
+after queueing. A refusal before admission creates no job. A later
+incompatibility leaves the admitted job and its reason visible through
+`task_status`. Read the earlier answer separately and let the person decide
+whether to start fresh with `start_task`. There is no automatic replacement.
+
+| Example reason | Meaning |
+| --- | --- |
+| `predecessor_incomplete`, `direction_unconfirmed` | The latest job has no completed return or a direction lacks a confirmed receipt. |
+| `reconcile_locally` | Execution, cleanup or an admitted operation remains uncertain. Keep the hold for local review. |
+| `history_changed`, `session_unverified` | The journal no longer matches the saved turn, or an older job lacks the binding required for resume. |
+| `session_missing`, `session_expired`, `session_mismatch`, `session_unavailable` | The session is absent, explicitly expired, different or inaccessible. No retention period is implied. |
+| `workspace_changed`, `tools_changed`, `instructions_changed` | Workspace identity, ordered tool definitions or required instructions changed. |
+| `model_changed`, `effort_changed`, `provider_changed` | The worker selection or provider profile differs. |
+| `agent_retry_changed`, `provider_retry_changed`, `compaction_changed` | Pi's effective startup settings differ from the authorized profile. |
+
+Pi can create a session when given a missing identifier or path.
+Dispatch stages an exact copy of the bound session in the worker's private
+home. It compares Pi's loaded messages, effective settings and ordered tools
+with the expected context and checks the original again before prompting.
+The worker appends a verified suffix only to the existing file. The
+journal records a new resume binding only for a completed job. A new
+provider process can process the entire saved conversation without
+repeating the earlier tool actions. This establishes no cache hit.
+
+Exercise the competing callers, restart, missing sessions, effective
+settings and unresolved operations on synthetic fixtures with
+
+```sh
+node --test --test-concurrency=1 test/continuation*.test.ts test/bridge.test.ts test/task-pi.test.ts test/pi-effects.test.ts
+```
 
 ## Direct an active TASK
 

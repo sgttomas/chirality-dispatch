@@ -3,17 +3,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
+import { compat, fallback, identity, stage, verifyLoaded } from './resume.ts';
+import { Incompatible, latestLaunch } from './session.ts';
 import { validateEndpoint } from '../activity.ts';
 import { resolvedBrief } from '../brief/index.ts';
 import type { Observation, TaskLaunch } from './protocol.ts';
-
-const compat = {
-  supportsStore: false,
-  supportsDeveloperRole: false,
-  supportsReasoningEffort: true,
-  maxTokensField: 'max_tokens',
-};
-const fallback = { contextWindow: 8192, maxTokens: 2048 };
 
 export function prepare(launch: TaskLaunch, home: string) {
   const { model, baseUrl, apiKey, sessionDir, thread, limits = fallback, fixture } = launch;
@@ -30,7 +24,9 @@ export function prepare(launch: TaskLaunch, home: string) {
     limits.maxTokens > limits.contextWindow
   )
     throw Error('Invalid launch');
-  mkdirSync(sessionDir, { mode: 0o700 });
+  if (launch.resume ? launch.turn < 2 : launch.turn !== 1) throw new Incompatible('session_mismatch');
+  const resumeFile = launch.resume ? stage(launch, home) : undefined;
+  if (!resumeFile) mkdirSync(sessionDir, { mode: 0o700 });
   const agentDir = join(home, 'agent');
   mkdirSync(agentDir, { mode: 0o700 });
   const provider = {
@@ -65,7 +61,7 @@ export function prepare(launch: TaskLaunch, home: string) {
     new URL('./cli.js', import.meta.resolve('@earendil-works/pi-coding-agent/rpc-entry')),
   );
   const extension = fileURLToPath(new URL('./extension.ts', import.meta.url));
-  return new RpcClient({
+  const client = new RpcClient({
     cliPath,
     cwd: sessionDir,
     provider: 'local',
@@ -75,8 +71,7 @@ export function prepare(launch: TaskLaunch, home: string) {
       '--no-approve',
       '--session-dir',
       sessionDir,
-      '--session-id',
-      thread,
+      ...(resumeFile ? ['--session', resumeFile] : ['--session-id', thread]),
       '--no-extensions',
       '--no-mcp',
       '--no-skills',
@@ -96,6 +91,7 @@ export function prepare(launch: TaskLaunch, home: string) {
       HOME: home,
       PI_CODING_AGENT_DIR: agentDir,
       DISPATCH_WORKSPACE: brief.workspace,
+      DISPATCH_TURN: JSON.stringify(identity(launch)),
       DISPATCH_ROLE: brief.duties + '\n\n' + brief.rules,
       DISPATCH_READ: brief.tools.includes('read') ? '1' : '0',
       DISPATCH_ASK: brief.tools.includes('ask')
@@ -115,49 +111,54 @@ export function prepare(launch: TaskLaunch, home: string) {
         : {}),
     },
   });
+  return Object.assign(client, { resumeFile });
 }
 
 export async function verify(
-  client: RpcClient,
+  client: RpcClient & { resumeFile?: string },
   launch: TaskLaunch,
 ): Promise<Extract<Observation, { kind: 'session' }>> {
   const { brief, model, baseUrl, thread, sessionDir, limits = fallback } = launch;
   const state = await client.getState();
   const profile = state.model;
   const { entries } = await client.getEntries();
-  const settings = entries.find(
-    (entry) => entry.type === 'custom' && entry.customType === 'dispatch-session',
-  );
+  if (!profile || profile.id !== model || model !== brief.model) throw new Incompatible('model_changed');
   if (
-    !profile ||
-    profile.id !== model ||
-    model !== brief.model ||
     profile.provider !== 'local' ||
     profile.baseUrl !== baseUrl ||
     profile.api !== 'openai-completions' ||
     profile.contextWindow !== limits.contextWindow ||
     profile.maxTokens !== limits.maxTokens ||
     !isDeepStrictEqual(profile.compat, compat) ||
-    !profile.reasoning ||
-    profile.thinkingLevelMap?.[brief.effort] !== brief.effort ||
-    state.thinkingLevel !== brief.effort ||
-    state.autoCompactionEnabled ||
-    state.sessionId !== thread ||
-    !state.sessionFile ||
-    realpathSync(dirname(state.sessionFile)) !== realpathSync(sessionDir) ||
-    state.messageCount !== 0 ||
-    state.pendingMessageCount !== 0 ||
-    settings?.type !== 'custom' ||
-    !isDeepStrictEqual(settings.data, {
-      workspace: brief.workspace,
-      tools: launch.fixture ? [launch.fixture.name] : brief.tools,
-      agentRetry: false,
-      providerRetries: 0,
-      compaction: false,
-      warming: 'off',
-    })
+    !profile.reasoning
   )
-    throw Error('Unexpected Pi startup');
+    throw new Incompatible('provider_changed');
+  if (profile.thinkingLevelMap?.[brief.effort] !== brief.effort || state.thinkingLevel !== brief.effort)
+    throw new Incompatible('effort_changed');
+  if (state.sessionId !== thread || !state.sessionFile || state.pendingMessageCount !== 0)
+    throw new Incompatible('session_mismatch');
+  if (launch.resume) {
+    if (!client.resumeFile || realpathSync(state.sessionFile) !== realpathSync(client.resumeFile))
+      throw new Incompatible('session_mismatch');
+    await verifyLoaded(client, launch, entries);
+  } else if (
+    realpathSync(dirname(state.sessionFile)) !== realpathSync(sessionDir) ||
+    state.messageCount !== 0
+  )
+    throw new Incompatible('session_mismatch');
+  const settings = latestLaunch(entries);
+  const expected = identity(launch);
+  if (settings.workspace !== brief.workspace || settings.workspaceId !== expected.workspaceId)
+    throw new Incompatible('workspace_changed');
+  if (Object.entries(expected).some(([key, value]) => settings[key] !== value))
+    throw new Incompatible('session_mismatch');
+  if (!isDeepStrictEqual(settings.tools, launch.fixture ? [launch.fixture.name] : brief.tools))
+    throw new Incompatible('tools_changed');
+  if (settings.agentRetry !== false) throw new Incompatible('agent_retry_changed');
+  if (settings.providerRetries !== 0) throw new Incompatible('provider_retry_changed');
+  if (state.autoCompactionEnabled || settings.compaction !== false)
+    throw new Incompatible('compaction_changed');
+  if (settings.warming !== 'off') throw new Incompatible('warming_changed');
   return {
     origin: 'pi',
     kind: 'session',

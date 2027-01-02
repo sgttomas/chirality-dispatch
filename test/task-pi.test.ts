@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -19,9 +20,10 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 import { directionChannel } from '../src/pi/directions.ts';
+import { execute } from '../src/pi/execute.ts';
 import { readSource } from '../src/pi/extension.ts';
 import type { TaskLaunch, TaskEvent, TaskOutcome, TaskMessage } from '../src/pi/protocol.ts';
-import { inspectSession } from '../src/pi/session.ts';
+import { digest, inspectSession, latestLaunch, resumeIssue } from '../src/pi/session.ts';
 import { prepare, verify } from '../src/pi/startup.ts';
 
 const parts = ['☀'.repeat(8191), '😀', ' and e\u0301. If they refer to the same release.\n'];
@@ -186,7 +188,9 @@ test('private RPC verifies a fresh low effort session, reads one source and pres
   });
   const first = setup();
   const { events, outcome } = await run(first.home, first.launch);
-  assert.deepEqual(outcome, { answer, stop: 'stop' });
+  const { snapshot, ...original } = outcome;
+  assert.match(snapshot!, /^[0-9a-f]{64}$/);
+  assert.deepEqual(original, { answer, stop: 'stop' });
   assert.deepEqual(
     events.map((e) => e.kind),
     [
@@ -465,4 +469,170 @@ test('Pi steering evidence must include the exact instruction and turn even if t
   assert.deepEqual(stages, ['observed']);
   assert.equal(captures.length, 0);
   channel.close();
+});
+
+function successor(launch: TaskLaunch, snapshot: string, brief: string): TaskLaunch {
+  return {
+    ...launch,
+    turn: launch.turn + 1,
+    job: randomUUID(),
+    launch: randomUUID(),
+    brief: { ...launch.brief, input: { brief } },
+    resume: { predecessor: launch.job, snapshot },
+  };
+}
+
+test('stock Pi appends to the bound session and rechecks the actual previous turn', async (t) => {
+  const { setup, captures, workspace } = await fixture(t, (res, n) => {
+    if (n === 1) stream(res, [{ role: 'assistant', tool_calls: [read] }], 'tool_calls');
+    else stream(res, [{ role: 'assistant', content: 'answer ' + n }], 'stop');
+  });
+  const { home, launch } = setup();
+  const first = await run(home, launch);
+  assert.ok(first.outcome.snapshot);
+  const path = join(
+    launch.sessionDir,
+    readdirSync(launch.sessionDir).find((f) => f.endsWith('.jsonl'))!,
+  );
+  let bytes = readFileSync(path);
+  writeFileSync(join(workspace, 'A.txt'), 'Changed after first read');
+  let next = successor(launch, first.outcome.snapshot, 'Qualify the answer.');
+  for (const i of [3, 4]) {
+    const { outcome, events } = await run(setup().home, next);
+    assert.equal(outcome.refusal, undefined);
+    assert.equal(outcome.failure, undefined);
+    assert.equal(outcome.answer, 'answer ' + i);
+    assert.ok(outcome.snapshot && outcome.snapshot !== next.resume!.snapshot);
+    assert.equal(events.filter((e) => e.kind === 'operation').length, 0);
+    assert.equal(events.filter((e) => e.kind === 'attempt').length, 2);
+    assert.equal(captures.length, i);
+    assert.deepEqual(captures.at(-1).tools, captures[0].tools);
+    const messages = captures.at(-1).messages;
+    assert.deepEqual(messages.slice(0, -2), captures.at(-2).messages);
+    assert.equal(messages.at(-2).content, 'answer ' + (i - 1));
+    assert.equal(JSON.stringify(messages).includes(source), true);
+    const updated = readFileSync(path);
+    assert.deepEqual(updated.subarray(0, bytes.length), bytes);
+    assert.ok(updated.length > bytes.length);
+    bytes = updated;
+    assert.equal(resumeIssue({ ...next, workspace, snapshot: outcome.snapshot }), undefined);
+    assert.equal(
+      resumeIssue({ ...next, workspace, launch: randomUUID(), snapshot: outcome.snapshot }),
+      'session_mismatch',
+    );
+    const stale = await run(setup().home, next);
+    assert.deepEqual(stale.outcome, { refusal: 'session_mismatch' });
+    assert.equal(captures.length, i);
+    next = successor(next, outcome.snapshot, 'Narrow the qualification.');
+  }
+});
+
+test('resume checks current settings and the bound source again before prompting', async (t) => {
+  const { setup, captures, root, workspace } = await fixture(t, (res) =>
+    stream(res, [{ role: 'assistant', content: 'original' }], 'stop'),
+  );
+  const { home, launch } = setup();
+  const { outcome } = await run(home, launch);
+  assert.ok(outcome.snapshot);
+  const next = successor(launch, outcome.snapshot, 'Reconsider.');
+  const dir = launch.sessionDir;
+  const name = readdirSync(dir).find((f) => f.endsWith('.jsonl'))!;
+  const path = join(dir, name);
+  const original = readFileSync(path);
+  const rejected = await execute(next, setup().home, new AbortController().signal, (e) => {
+    if (e.kind === 'session') rmSync(path);
+  });
+  assert.deepEqual(rejected, { refusal: 'session_missing' });
+  assert.deepEqual(
+    readdirSync(dir).filter((f) => f.endsWith('.jsonl')),
+    [],
+  );
+  assert.equal(captures.length, 1);
+  writeFileSync(path, original);
+  for (const [reason, override] of [
+    ['provider_retry_changed', { retry: { enabled: false, provider: { maxRetries: 2 } } }],
+    ['agent_retry_changed', { retry: { enabled: true, provider: { maxRetries: 0 } } }],
+    ['compaction_changed', { compaction: { enabled: true } }],
+    ['session_missing', {}],
+    ['session_mismatch', {}],
+    ['workspace_changed', {}],
+  ] as const) {
+    const { home } = setup();
+    const client = prepare(next, home);
+    const file = join(home, 'agent', 'settings.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...override }));
+    if (reason === 'session_missing') rmSync(path);
+    if (reason === 'session_mismatch')
+      writeFileSync(path, original.toString().replace(launch.thread, randomUUID()));
+    if (reason === 'workspace_changed') {
+      renameSync(workspace, join(root, 'old-workspace'));
+      mkdirSync(workspace);
+    }
+    let attempts = 0;
+    client.onEvent((event) => {
+      if (['compaction_start', 'compaction_end', 'message_start'].includes(event.type)) attempts++;
+    });
+    await client.start();
+    try {
+      const { entries } = await client.getEntries();
+      const latest = latestLaunch(entries);
+      assert.equal(latest.launch, next.launch);
+      assert.equal(latest.providerRetries, reason === 'provider_retry_changed' ? 2 : 0);
+      assert.equal(latest.agentRetry, reason === 'agent_retry_changed');
+      assert.equal((await client.getState()).autoCompactionEnabled, reason === 'compaction_changed');
+      await assert.rejects(verify(client, next), { message: reason });
+    } finally {
+      await client.stop();
+    }
+    assert.equal(captures.length, 1);
+    assert.equal(attempts, 0);
+    const files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
+    assert.deepEqual(files, reason === 'session_missing' ? [] : [name]);
+    if (reason === 'session_mismatch' || reason === 'session_missing') {
+      const rejected = await run(setup().home, next);
+      assert.deepEqual(rejected.outcome, { refusal: reason });
+      assert.deepEqual(
+        readdirSync(dir).filter((f) => f.endsWith('.jsonl')),
+        files,
+      );
+      writeFileSync(path, original);
+    }
+    assert.deepEqual(readFileSync(path), original);
+  }
+});
+
+test('resume refuses a changed pair, tool list or prior schema before any further requests', async (t) => {
+  const { setup, captures } = await fixture(t, (res) =>
+    stream(res, [{ role: 'assistant', content: 'original' }], 'stop'),
+  );
+  const { home, launch } = setup();
+  const { outcome } = await run(home, launch);
+  assert.ok(outcome.snapshot);
+  const next = successor(launch, outcome.snapshot, 'Reconsider.');
+  const dir = launch.sessionDir;
+  const path = join(dir, readdirSync(dir).find((f) => f.endsWith('.jsonl'))!);
+  const original = readFileSync(path, 'utf8');
+  for (const [reason, change] of [
+    ['model_changed', { model: 'other' }],
+    ['effort_changed', { effort: 'high' }],
+    ['tools_changed', { tools: [] }],
+    ['instructions_changed', { rules: 'Different project rules' }],
+  ] as const) {
+    const candidate = {
+      ...next,
+      model: 'model' in change ? change.model : next.model,
+      brief: { ...next.brief, ...change },
+    } as TaskLaunch;
+    assert.throws(() => prepare(candidate, setup().home), { message: reason });
+    assert.equal(readFileSync(path, 'utf8'), original);
+  }
+  // Mimic a valid older snapshot whose read tool had a different argument.
+  const changed = original.replace('"required":["path"]', '"required":["filename"]');
+  assert.notEqual(changed, original);
+  writeFileSync(path, changed);
+  const candidate = successor(launch, digest(changed), 'Reconsider.');
+  const result = await run(setup().home, candidate);
+  assert.deepEqual(result.outcome, { refusal: 'tools_changed' });
+  assert.equal(readFileSync(path, 'utf8'), changed);
+  assert.equal(captures.length, 1);
 });

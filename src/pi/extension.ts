@@ -27,9 +27,16 @@ export default function taskTools(pi: ExtensionAPI) {
       projectTrusted: ctx.isProjectTrusted(),
     });
     if (settings.drainErrors().length) throw Error('Invalid settings');
+    const tools = pi.getActiveTools();
+    const definitions = pi.getAllTools();
     pi.appendEntry('dispatch-session', {
+      ...JSON.parse(process.env.DISPATCH_TURN!),
       workspace,
-      tools: pi.getActiveTools(),
+      tools,
+      schemas: tools.map((name) => {
+        const tool = definitions.find((definition) => definition.name === name)!;
+        return { name, description: tool.description, parameters: tool.parameters };
+      }),
       agentRetry: settings.getRetryEnabled(),
       providerRetries: settings.getProviderRetrySettings().maxRetries,
       compaction: settings.getCompactionEnabled(),

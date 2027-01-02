@@ -31,6 +31,7 @@ const taskTools = [
   'cancel_task',
   'direct_task',
   'find_tasks',
+  'follow_up_task',
   'read_thread',
   'start_task',
   'task_result',
@@ -162,6 +163,12 @@ test(
       task_result: id,
       cancel_task: id,
       direct_task: { ...id, expected_turn: 1, instruction_id: randomUUID(), action: 'stop' },
+      follow_up_task: {
+        client_request_id: randomUUID(),
+        predecessor: id.job_id,
+        expected_turn: 1,
+        brief: 'Reconsider.',
+      },
       read_thread: { thread_id: id.job_id },
     });
     const proofCalls = (id: Record<string, unknown>) => ({
@@ -216,6 +223,7 @@ test(
     }
     for (const [name, args] of Object.entries({
       start_task: { ...start, project: 'other', client: 'other' },
+      follow_up_task: { ...taskCalls(taskId).follow_up_task, scope: 'foreign' },
       task_status: { ...taskId, scope: 'foreign' },
       direct_task: {
         ...taskId,
@@ -231,6 +239,16 @@ test(
     }))
       assert.equal((await shared.raw(name, args)).isError, true);
     const injected = { name: 'mutate', extension: 'fixture.ts', url: base };
+    const follow = taskCalls(taskId).follow_up_task;
+    assert.equal((await shared.raw('start_task', follow)).isError, true);
+    for (const malformed of [
+      start,
+      { ...start, predecessor: task.job_id },
+      { ...start, expected_turn: 1 },
+      { ...follow, expected_turn: 0 },
+      { ...follow, sessionDir: 'elsewhere' },
+    ])
+      assert.equal((await shared.raw('follow_up_task', malformed)).isError, true);
     for (const extra of [{ fixture: injected }, { tools: ['mutate'] }]) {
       assert.equal((await shared.raw('start_task', { ...start, ...extra })).isError, true);
     }
@@ -241,6 +259,7 @@ test(
     await assert.rejects(proof.raw('start_task', start), /not found/);
     await assert.rejects(proof.raw('find_tasks', {}), /not found/);
     await assert.rejects(proof.raw('direct_task', taskCalls(taskId).direct_task), /not found/);
+    await assert.rejects(proof.raw('follow_up_task', follow), /not found/);
     await assert.rejects(proof.raw('read_thread', { thread_id: task.thread_id }), /not found/);
     assert.deepEqual(snapshot(task.job_id), before);
     assert.deepEqual(launches, [task.job_id, 'proof']);
@@ -387,6 +406,23 @@ test('older TASKs reopen with scoped search, selective history and their saved a
     assert.ok('events' in page);
     assert.deepEqual(page.events, [entry]);
     assert.equal(page.history, 'present');
+    assert.deepEqual(
+      current.submitTask(
+        'one',
+        randomUUID(),
+        { brief: 'Correct it.' },
+        policy,
+        {
+          predecessor: id,
+          expected_turn: turn,
+        },
+        () => assert.fail('An unbound session must never be opened'),
+      ),
+      {
+        created: false,
+        view: { status: 'refused', reason: 'session_unverified' },
+      },
+    );
     assert.deepEqual(current.taskResult('one', id), expected);
     assert.deepEqual(threadViews(current, 'other').find({}), { status: 'ok', tasks: [], next: null });
   } finally {
