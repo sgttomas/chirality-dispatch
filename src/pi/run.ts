@@ -14,7 +14,13 @@ process.on('message', (message: TaskLaunch | 'cancel') => {
   }
   if (launched) return;
   launched = true;
-  void execute(message, process.cwd(), controller.signal, (detail) => send({ kind: 'event', detail }))
+  void execute(
+    message,
+    process.cwd(),
+    controller.signal,
+    (detail) => send({ kind: 'event', detail }),
+    (detail) => send({ kind: 'effect', detail }),
+  )
     .catch((): TaskOutcome => ({ failure: 'worker_error' }))
     .then((detail) => {
       send({ kind: 'result', detail });

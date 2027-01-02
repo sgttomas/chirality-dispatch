@@ -1,5 +1,25 @@
 id: DEL-02-05
 name: Effect accounting
+code_paths:
+  - src/ledger.ts
+  - src/journal/effects.ts
+  - src/journal/tasks.ts
+  - src/dispatch.ts
+  - src/worker.ts
+  - src/supervision/effects.ts
+  - src/pi/effects.ts
+  - src/pi/execute.ts
+  - src/pi/protocol.ts
+  - src/pi/run.ts
+  - src/pi/startup.ts
+  - test/fixture-effect.ts
+  - docs/first-return.md
+checks:
+  - test/effects.test.ts
+  - test/pi-effects.test.ts
+  - test/turns.test.ts
+  - test/restart.test.ts
+  - test/withdrawal.test.ts
 needs:
   - from: DEL-02-03
     condition: "Launch and receipt events are attributed to a worker and turn even when a reply is lost. Preserve the delivery path while adding the operation exchange."

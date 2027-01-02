@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { once } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -272,8 +272,16 @@ test(
     assert.equal(saved.job_id, job.job_id);
     assert.equal(saved.thread_id, receipt.thread_id);
     assert.equal((await call('start_task', input)).status, 'busy');
+    const pendingEvents = db.prepare('SELECT count(*) AS n FROM task_events WHERE job=?');
+    await until(() => requests.length === 1 && Number(pendingEvents.get(job.job_id)!.n) >= 2);
+    // One reader leaves after the first event, another at the current end of the stream.
+    const thread = { thread_id: receipt.thread_id };
+    const first = await call('read_thread', { ...thread, limit: 1 });
+    const second = await single('read_thread', thread);
+    assert.ok(Array.isArray(first.events) && first.events.length === 1 && first.next);
+    assert.ok(Array.isArray(second.events) && second.events.length > 1 && second.position);
+    assert.equal(second.next, null);
     await client!.close();
-    await until(() => requests.length === 1);
     release.resolve();
     await until(() => get(job.job_id).status === 'completed');
     assert.equal(get(job.job_id).status, 'completed');
@@ -290,15 +298,57 @@ test(
     assert.equal(events.filter((e) => e.kind === 'attempt').length, 6);
     for (const kind of ['tool_call', 'operation', 'tool_result'])
       assert.equal(events.filter((e) => e.kind === kind).length, 2);
+    assert.deepEqual(
+      events.filter((e) => e.kind === 'tool_result').map((e) => e.data.result.content),
+      [[{ type: 'text', text: a }], [{ type: 'text', text: b }]],
+    );
+    assert.equal(
+      events.find((e) => e.origin === 'caller').data.text,
+      JSON.stringify({ brief: input.brief, sources: input.sources }),
+    );
     assert.equal(events.at(-1).data.text, answer);
     const cleanup = db
       .prepare("SELECT detail FROM events WHERE job=? AND kind='cleanup'")
       .get(String(job.job_id))!;
     assert.equal(JSON.parse(String(cleanup.detail)).proof, 'requests');
+    const selection = { ...thread, sequence: events.length };
+    const prefix = await single('read_thread', selection);
+    assert.ok(prefix.fragment && prefix.next);
     await stop('SIGTERM');
+    const sessionDir = join(state, 'sessions', receipt.thread_id);
+    const session = join(sessionDir, readdirSync(sessionDir).find((p) => p.endsWith('.jsonl'))!);
+    const originalSession = readFileSync(session);
+    assert.ok(originalSession.includes(input.brief));
     peer = false;
     await boot({});
     await connect();
+    const found = await call('find_tasks', { brief: 'revision 1' });
+    assert.ok(Array.isArray(found.tasks) && found.tasks.length === 1);
+    assert.equal(found.tasks[0].thread_id, thread.thread_id);
+    async function remaining(reader: typeof call, session: string, cursor?: unknown) {
+      const entries: unknown[] = [];
+      do {
+        const page = await reader('read_thread', { ...thread, cursor, assemble: true });
+        assert.equal(page.session, session);
+        assert.equal(page.history, 'present');
+        assert.ok(Array.isArray(page.events) && page.events.length);
+        entries.push(...page.events);
+        assert.ok(entries.length <= events.length);
+        cursor = page.next;
+      } while (cursor !== null);
+      return entries;
+    }
+    assert.deepEqual(first.events.concat(await remaining(call, 'present', first.next)), events);
+    assert.deepEqual(second.events.concat(await remaining(single, 'present', second.position)), events);
+    const suffix = await call('read_thread', { ...selection, cursor: prefix.next });
+    assert.equal(suffix.next, null);
+    const head = prefix.fragment as { text: string };
+    const tail = suffix.fragment as { text: string; offset: number };
+    assert.equal(tail.offset, head.text.length);
+    assert.deepEqual(JSON.parse(head.text + tail.text), events.at(-1));
+    const last = await call('read_thread', { ...selection, assemble: true });
+    assert.deepEqual(last.events, [events.at(-1)]);
+    assert.deepEqual(readFileSync(session), originalSession);
     const recovered = await call('recover_task', { attempt_id: receipt.attempt_id });
     assert.equal(recovered.job_id, job.job_id);
     assert.equal(recovered.thread_id, receipt.thread_id);
@@ -307,6 +357,8 @@ test(
     assert.equal(result.complete, true);
     assert.equal(result.answer, answer);
     assert.deepEqual(await call('task_result', job), result);
+    rmSync(session);
+    assert.deepEqual(await remaining(call, 'uncertain'), events);
     assert.deepEqual(await single('task_result', job), result);
     assert.equal(requests.length, 3);
     assert.equal((await call('start_task', input)).reason, 'missing_model');

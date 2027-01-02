@@ -23,7 +23,7 @@ const dispatch = new Dispatch(ledger, piExecutor(local, stateDir), 300_000, 1500
   execute: taskExecutor(local, stateDir),
 });
 let unwatch: (() => void) | undefined;
-const server = listener(dispatch, cfg.clients, cfg.publicHost);
+const server = listener(dispatch, cfg.clients, cfg.publicHost, { stateDir });
 server.listen(cfg.port, '127.0.0.1', () => {
   ledger.configure(cfg.capacity, cfg.model);
   unwatch = watchCapacity(dispatch, ledger, local, cfg.capacity.workers);

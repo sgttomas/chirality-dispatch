@@ -16,7 +16,11 @@ describes the target. Find a contribution in the
 [query guide](AGENTS.md#query-guide) to its scope and inputs.
 
 The [first read-only TASK](docs/first-return.md) uses an opt-in project
-connection to send a plain brief and retrieve the complete worker answer.
+connection to send a plain brief, find its thread and retrieve the complete
+worker answer. [Thread reads](docs/first-return.md#find-and-read-a-task)
+include ordered events and changes since a previous read.
+[Tool effect tests](docs/first-return.md#synthetic-tool-effects) use a
+separate synthetic writer available only to the test harness.
 Run `node --test test/first-return.test.ts` after the locked install to
 exercise the service, stdio bridge and stock Pi with loopback inference.
 

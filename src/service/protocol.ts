@@ -13,3 +13,18 @@ export const statusRequest = taskJob
     'Supply only a job ID or the original submission',
   );
 export const resultRequest = taskJob.extend({ offset: z.number().int().nonnegative().optional() });
+
+const page = z.strictObject({
+  cursor: z.string().min(1).max(256).optional(),
+  limit: z.int().min(1).max(100).optional(),
+});
+export const findRequest = page.extend({
+  brief: z.string().optional(),
+  status: z.string().min(1).optional(),
+  since: z.iso.datetime().optional(),
+});
+export const threadRequest = page.extend({
+  thread_id: z.uuid(),
+  kind: z.string().min(1).optional(),
+  sequence: z.int().positive().optional(),
+});

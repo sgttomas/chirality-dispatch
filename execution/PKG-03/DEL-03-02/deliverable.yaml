@@ -1,5 +1,22 @@
 id: DEL-03-02
 name: Thread reading
+code_paths:
+  - src/ledger.ts
+  - src/journal/tasks.ts
+  - src/threads/read.ts
+  - src/service/catalogue.ts
+  - src/service/protocol.ts
+  - src/http.ts
+  - src/main.ts
+  - scripts/connection/task.ts
+  - docs/first-return.md
+checks:
+  - test/thread-reading.test.ts
+  - test/first-return.test.ts
+  - test/task-service.test.ts
+  - test/history.test.ts
+  - test/bridge.test.ts
+  - test/effects.test.ts
 needs:
   - from: DEL-01-02
     condition: "IF-33 distinguishes a matching session from a known expiry or inconclusive lookup without starting a turn."

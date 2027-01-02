@@ -3,7 +3,13 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
-import { resultRequest, taskInput, taskJob } from '../../src/service/protocol.ts';
+import {
+  resultRequest,
+  taskInput,
+  taskJob,
+  findRequest,
+  threadRequest,
+} from '../../src/service/protocol.ts';
 import { connection, type Attempt } from './pending.ts';
 
 process.umask(0o077);
@@ -124,7 +130,7 @@ async function assemble(client: Client, job_id: string): Promise<Reply> {
         ? await call(client, 'task_result', { job_id, offset })
         : savedPage.parse(stored).page;
     if (!Object.hasOwn(reply, 'answer')) return reply;
-    const { answer, next, offset: position, ...meta } = page.parse(reply);
+    const { answer, next, offset: position, effects, ...meta } = page.parse(reply);
     const end = offset + answer.length;
     if (
       meta.job_id !== job_id ||
@@ -139,11 +145,89 @@ async function assemble(client: Client, job_id: string): Promise<Reply> {
     identity = meta;
     chunks.push(answer);
     // Fetch the final page on every read so a cached prefix alone never grants access.
-    if (next === null) return { ...meta, answer: chunks.join('') };
+    // A local reconciliation may have resolved an effect since the prefix was read.
+    if (next === null)
+      return { ...meta, ...(effects === undefined ? {} : { effects }), answer: chunks.join('') };
     if (stored === undefined) store.save(name, { version: 1, page: reply });
     offset = next;
   }
 }
+
+const fragmentPage = z.looseObject({
+  thread_id: z.uuid(),
+  job_id: z.uuid(),
+  events: z.array(z.unknown()).length(0),
+  fragment: z.strictObject({
+    sequence: z.int().positive(),
+    offset: z.int().nonnegative(),
+    text: z.string().min(1),
+    total: z.int().positive(),
+  }),
+  position: z.string().min(1),
+  next: z.string().nullable(),
+});
+
+async function readPage(client: Client, input: z.infer<typeof threadRequest>, assemble: boolean) {
+  let cursor = input.cursor;
+  let job: string | undefined, sequence: number | undefined, total: number | undefined;
+  let offset = 0;
+  const chunks: string[] = [];
+  for (;;) {
+    const reply = await call(client, 'read_thread', { ...input, cursor });
+    if (!assemble || reply.status !== 'ok' || (!offset && !reply.fragment)) return reply;
+    const { fragment, ...page } = fragmentPage.parse(reply);
+    job ??= page.job_id;
+    sequence ??= input.sequence ?? fragment.sequence;
+    total ??= fragment.total;
+    if (
+      page.thread_id !== input.thread_id ||
+      page.job_id !== job ||
+      sequence !== fragment.sequence ||
+      fragment.offset !== offset ||
+      fragment.total !== total ||
+      page.position === cursor ||
+      (page.next !== null && page.next !== page.position)
+    )
+      throw Error('Inconsistent thread page');
+    chunks.push(fragment.text);
+    offset += fragment.text.length;
+    if (offset === total) {
+      const entry = JSON.parse(chunks.join(''));
+      if (
+        entry.job !== job ||
+        entry.thread !== input.thread_id ||
+        entry.sequence !== sequence ||
+        (input.kind && entry.kind !== input.kind)
+      )
+        throw Error('Inconsistent thread entry');
+      return { ...page, events: [entry] };
+    }
+    if (offset > total || !page.next) throw Error('Incomplete thread page');
+    cursor = page.next;
+  }
+}
+
+server.registerTool(
+  'find_tasks',
+  {
+    description:
+      'Find TASKs by brief substring, status and recent activity since a UTC time. Repeat filters with next as cursor to continue this search.',
+    inputSchema: findRequest,
+    annotations: { readOnlyHint: true },
+  },
+  (input) => respond(() => remote((client) => call(client, 'find_tasks', input))),
+);
+server.registerTool(
+  'read_thread',
+  {
+    description:
+      'Read ordered events for a thread_id, optionally by kind or sequence. Repeat filters with next as cursor, or use position for later changes. Assemble large events with assemble true from an event boundary, or join fragment.text by offset and parse the JSON. Check history and session separately.',
+    inputSchema: threadRequest.extend({ assemble: z.boolean().optional() }),
+    annotations: { readOnlyHint: true },
+  },
+  ({ assemble, ...input }) =>
+    respond(() => remote((client) => readPage(client, input, assemble === true))),
+);
 
 server.registerTool(
   'start_task',

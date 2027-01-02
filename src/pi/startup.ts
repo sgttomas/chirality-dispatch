@@ -16,8 +16,9 @@ const compat = {
 const fallback = { contextWindow: 8192, maxTokens: 2048 };
 
 export function prepare(launch: TaskLaunch, home: string) {
-  const { model, baseUrl, apiKey, sessionDir, thread, limits = fallback } = launch;
+  const { model, baseUrl, apiKey, sessionDir, thread, limits = fallback, fixture } = launch;
   const brief = resolvedBrief.parse(launch.brief);
+  const tools = fixture ? [fixture.name] : brief.tools;
   validateEndpoint(launch);
   if (
     model !== brief.model ||
@@ -84,11 +85,12 @@ export function prepare(launch: TaskLaunch, home: string) {
       '--no-builtin-tools',
       '--extension',
       extension,
+      ...(fixture ? ['--extension', fixture.extension] : []),
       '--system-prompt',
       'TASK',
       '--thinking',
       brief.effort,
-      ...(brief.tools.length ? ['--tools', 'read'] : ['--no-tools']),
+      ...(tools.length ? ['--tools', tools.join(',')] : ['--no-tools']),
     ],
     env: {
       HOME: home,
@@ -97,6 +99,17 @@ export function prepare(launch: TaskLaunch, home: string) {
       DISPATCH_ROLE: brief.duties + '\n\n' + brief.rules,
       DISPATCH_READ: brief.tools.length ? '1' : '0',
       DISPATCH_INFERENCE_KEY: apiKey,
+      ...(fixture
+        ? {
+            DISPATCH_EFFECT_BINDING: JSON.stringify({
+              thread,
+              job: launch.job,
+              turn: launch.turn,
+              launch: launch.launch,
+            }),
+            DISPATCH_FIXTURE_WRITER: fixture.url,
+          }
+        : {}),
     },
   });
 }
@@ -134,7 +147,7 @@ export async function verify(
     settings?.type !== 'custom' ||
     !isDeepStrictEqual(settings.data, {
       workspace: brief.workspace,
-      tools: brief.tools,
+      tools: launch.fixture ? [launch.fixture.name] : brief.tools,
       agentRetry: false,
       providerRetries: 0,
       compaction: false,

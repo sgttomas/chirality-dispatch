@@ -1,8 +1,9 @@
 # A read-only TASK through one project connection
 
-The first increment accepts a plain assignment, runs an independent stock
-Pi session, and returns its answer. Use only disposable synthetic materials
-in a trusted project. Everyone using the connection shares access. A caller
+Dispatch accepts a plain assignment, runs an independent stock Pi session
+and returns its answer. A second caller on the same connection can find
+the assignment and inspect its recorded events. Use only disposable
+synthetic materials in a trusted project. Everyone using the connection shares access. A caller
 can send the answer to its own provider. This exercise grants no installation,
 project write or release authority.
 
@@ -13,7 +14,7 @@ installed as in [Run the tests](../README.md#run-the-tests), run
 
 ```sh
 node --test test/first-return.test.ts
-node --test --test-concurrency=1 test/bridge.test.ts test/task-service.test.ts
+node --test --test-concurrency=1 test/bridge.test.ts test/task-service.test.ts test/thread-reading.test.ts
 ```
 
 The first command starts the [service](../src/main.ts) and
@@ -25,7 +26,7 @@ known tool calls and an exact Unicode answer over 8,192 UTF-16 units, with
 a peer present during cleanup. The test also drives a provider error,
 length stop, shutdown and abrupt service loss. It requires no local model
 account. The second command isolates lost replies, repeated pages, timeouts
-and denied operations.
+and denied operations. It also compares two readers with a known event stream.
 
 ## Isolated project example
 
@@ -114,11 +115,14 @@ assess the handoff without manual identifiers.
 | --- | --- |
 | `start_task` | Send `{"brief":"Compare A.txt and B.txt at revision 1.","effort":"low","queue":true}` for a new assignment. Every new call gets a new attempt. |
 | `recover_task` | Send `{}` after a lost reply. With several attempts the bridge lists the brief, time, last recorded state and attempt reference without sending anything. Select the intended `attempt_id` from that list. Optional `expected` must match the entire original input. |
+| `find_tasks` | Search accepted work with optional `brief`, `status` and `since` filters. |
+| `read_thread` | Use a returned `thread_id` to read ordered events, optionally selecting a `kind` or a single `sequence`. |
 | `task_status` | Supply the returned `job_id` for compact status, effective settings and any reason. |
 | `task_result` | Supply `job_id` for the full worker answer, `complete` and `stop`. For a constrained caller request `offset: 0`, then each returned `next` until null. Positions are UTF-16 units within that immutable answer. |
 | `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. During cleanup check status until resolution or `unknown`. |
 
-The service offers the same four job operations. The bridge adds recovery
+The TASK route offers all six operations besides `recover_task`.
+The bridge implements recovery
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -171,10 +175,78 @@ sighting on the assigned model can establish the cancellation witness.
 
 The [six proof tools](../README.md#try-it-in-t3-code) remain at `/mcp`
 with the original [bridge](../scripts/t3.ts). Without a `task` setting a
-client has only the proof route. TASK history search, follow-ups, project
-writes, usage reporting and representative operating limits remain outside
-this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
+client has only the proof route. Follow-ups, project writes, usage reporting
+and representative operating limits remain outside this increment. Keep the [open conditions](../execution/_Decomposition/Decomposition.md#open-issues)
 for native comparison, retention, compatibility and turnover.
+
+## Find and read a TASK
+
+For a read-only lookup from another conversation, use `find_tasks` with
+`{"brief":"timing"}`. This searches the connected client and project's
+journal, including active and past work. The brief filter matches literal
+substrings, ignoring case for ASCII letters.
+If several assignments match, compare their brief, activity time and
+status with the person before selecting one. For a lost submission use
+`recover_task` with the intended attempt. An empty search cannot establish
+that an earlier request never reached the service.
+
+Combine filters, for example
+`{"brief":"timing","status":"completed","since":"2026-12-01T00:00:00Z"}`.
+Results show the most recent activity first. The UTC lower bound is
+inclusive. Repeat the filters with `next` as `cursor` until `next` is null.
+The search keeps its original view across pages. Start a fresh search to
+see later activity. Use `task_status` for current status and `task_result`
+for the worker's answer and completeness.
+
+To inspect evidence, send the returned thread reference to `read_thread`.
+For example, the project bridge accepts
+`{"thread_id":"<returned UUID>","kind":"tool_result","assemble":true}`.
+Omit `kind` for all events, or request a specific `sequence`. Both search
+and history take an optional `limit` of 1 to 100 items, default 20.
+A page can be shorter to accommodate large entries.
+
+- Keep each reader's position separately. Repeat the same thread and
+  filters with `next` as `cursor` until null. Retain the last `position`
+  as the cursor for later changes. Retry a lost page from the last
+  position actually consumed. Crossed positions can give
+  `invalid_position`. An inaccessible thread gives `not_found`.
+- A large event can occupy several pages. On the bridge, `assemble:true`
+  from an event boundary joins the fragments of that event. Continue
+  following `next` for later events. For explicit paging or direct HTTP,
+  omit `assemble`. Join `fragment.text` for the same sequence in
+  `offset` order through `total` UTF-16 units, then parse the JSON once.
+- Check `history` for `present`, `empty` or `missing`. Missing history
+  indicates a gap even if the answer was saved separately. Session
+  inspection is independent. `present` means a matching Pi session was
+  observed. `uncertain` includes a file that could not be found or read.
+  Only explicit expiry evidence gives `expired`, exercised here with an
+  injected fixture. None of these observations authorizes continuation.
+  Reads launch no worker and add nothing to the prompt.
+
+## Synthetic tool effects
+
+The project configuration permits only `read` or no tools. There is no
+project mutation tool to qualify. The following checks inject a separate
+synthetic writer into a disposable stock Pi run and exercise its journal
+with independent SQLite connections.
+
+```sh
+node --test --test-concurrency=1 test/effects.test.ts test/pi-effects.test.ts
+```
+
+Each invocation, including a nested call, needs its own committed grant
+before the writer acts. Withdrawal blocks new grants. An admitted operation
+may still finish. The worker's request in history records its intent.
+The job's `effects` list shows admitted operations and their individual
+states, `in_flight`, `applied`, `failed` or `unknown`. The independent
+writer observes grants before appending, even in the interruption tests.
+
+An unresolved receipt at exit or restart holds capacity and requires local
+review. The tests use independent writer evidence to settle one operation
+at a time. Only a separate confirmation of safe cleanup can release the
+hold. Neither step makes the job successful. There is no remote operation
+to resolve an effect or release capacity. The proof marker and this
+synthetic writer establish no evidence for a real project write.
 
 ## When Pi cannot discover a project server
 

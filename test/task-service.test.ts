@@ -12,6 +12,7 @@ import type { ProjectPolicy } from '../src/brief/index.ts';
 import { Dispatch } from '../src/dispatch.ts';
 import { hash, listener } from '../src/http.ts';
 import { Ledger } from '../src/ledger.ts';
+import { threadViews } from '../src/threads/read.ts';
 import type { ExecuteTask } from '../src/worker.ts';
 import { proofTools } from './legacy.ts';
 
@@ -26,7 +27,14 @@ const policy: ProjectPolicy = {
   supported: [pair],
 };
 const taskRoute = '/task/v1/mcp';
-const taskTools = ['cancel_task', 'start_task', 'task_result', 'task_status'];
+const taskTools = [
+  'cancel_task',
+  'find_tasks',
+  'read_thread',
+  'start_task',
+  'task_result',
+  'task_status',
+];
 
 async function fixture(t: TestContext, execute: ExecuteTask) {
   const root = mkdtempSync(join(tmpdir(), 'task-service-'));
@@ -152,6 +160,7 @@ test(
       task_status: id,
       task_result: id,
       cancel_task: id,
+      read_thread: { thread_id: id.job_id },
     });
     const proofCalls = (id: Record<string, unknown>) => ({
       get_job: id,
@@ -163,7 +172,7 @@ test(
     for (const route of ['/mcp', taskRoute]) {
       const calls =
         route === taskRoute
-          ? { start_task: start, ...taskCalls(taskId) }
+          ? { start_task: start, find_tasks: {}, ...taskCalls(taskId) }
           : { submit_job: proofStart, ...proofCalls(proofId) };
       for (const token of [undefined, randomUUID(), ...(route === taskRoute ? [tokens[3]] : [])]) {
         for (const [name, args] of Object.entries(calls)) {
@@ -208,13 +217,21 @@ test(
       task_status: { ...taskId, scope: 'foreign' },
       cancel_task: { ...taskId, expected_turn: 2, instruction_id: randomUUID() },
       task_result: { ...taskId, offset: -1 },
+      find_tasks: { scope: 'foreign' },
+      read_thread: { thread_id: task.thread_id, sessionDir: 'elsewhere' },
     }))
       assert.equal((await shared.raw(name, args)).isError, true);
+    const injected = { name: 'mutate', extension: 'fixture.ts', url: base };
+    for (const extra of [{ fixture: injected }, { tools: ['mutate'] }]) {
+      assert.equal((await shared.raw('start_task', { ...start, ...extra })).isError, true);
+    }
     await assert.rejects(
       shared.raw('follow_up', { ...taskId, expected_turn: 1, brief: 'Revise.' }),
       /not found/,
     );
     await assert.rejects(proof.raw('start_task', start), /not found/);
+    await assert.rejects(proof.raw('find_tasks', {}), /not found/);
+    await assert.rejects(proof.raw('read_thread', { thread_id: task.thread_id }), /not found/);
     assert.deepEqual(snapshot(task.job_id), before);
     assert.deepEqual(launches, [task.job_id, 'proof']);
     assert.equal((await shared.call('cancel_task', taskId)).status, 'draining');
@@ -303,3 +320,59 @@ test(
     assert.equal(launches.length, 3);
   },
 );
+
+test('older TASKs reopen with scoped search, selective history and their saved answer', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'task-index-'));
+  const path = join(dir, 'db');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = new Ledger(path);
+  const brief = 'Read \u0000 the quoted 100%_basis 🧭.';
+  const id = old.submitTask('one', randomUUID(), { brief }, policy).view.job_id!;
+  const { thread, job, launch, turn } = old.taskBinding('one', id)!;
+  const entry = {
+    thread,
+    job,
+    launch,
+    turn,
+    sequence: 1,
+    kind: 'message' as const,
+    origin: 'worker' as const,
+    data: { role: 'assistant', text: 'The entire answer.', stop: 'stop' },
+  };
+  assert.ok(old.start(id));
+  assert.ok(old.appendTask('one', entry));
+  old.finish(id, { clean: true, answer: entry.data.text, stop: 'stop' });
+  const expected = old.taskResult('one', id);
+  old.close();
+
+  // Recreate the earlier format, including its unmarked assistant event.
+  const db = new DatabaseSync(path);
+  db.exec(`
+    DROP TRIGGER task_transition;
+    DROP TRIGGER task_activity_append;
+    DROP TABLE task_activity;
+    UPDATE task_jobs SET result=json_remove(result,'$.ending');
+  `);
+  db.close();
+
+  const current = new Ledger(path);
+  try {
+    const views = threadViews(current, 'one');
+    for (const match of ['', '100%_basis', '\u0000 the', '🧭']) {
+      const result = views.find({ brief: match });
+      assert.ok('tasks' in result);
+      assert.deepEqual(
+        result.tasks.map((t) => t.brief),
+        [brief],
+      );
+    }
+    const page = views.read({ thread_id: thread });
+    assert.ok('events' in page);
+    assert.deepEqual(page.events, [entry]);
+    assert.equal(page.history, 'present');
+    assert.deepEqual(current.taskResult('one', id), expected);
+    assert.deepEqual(threadViews(current, 'other').find({}), { status: 'ok', tasks: [], next: null });
+  } finally {
+    current.close();
+  }
+});

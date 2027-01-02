@@ -9,8 +9,10 @@ import {
   type TaskInput,
 } from '../brief/index.ts';
 import type { Admission } from '../admission.ts';
+import { effectSummary, type EffectView } from './effects.ts';
 
 const terminalStop = z.enum(['stop', 'length', 'aborted', 'error']);
+const trailingKinds = "('error','check','compaction')";
 const terminalMessage = z.object({
   kind: z.literal('message'),
   origin: z.literal('worker'),
@@ -36,6 +38,22 @@ export type TaskReceipt = {
   model?: string;
   effort?: string;
   reason?: string;
+  effects?: EffectView[];
+};
+export type TaskSearch = {
+  brief?: string;
+  status?: string;
+  since?: string;
+  snapshot?: string;
+  offset: number;
+  limit: number;
+};
+export type ThreadRead = {
+  thread_id: string;
+  kind?: string;
+  sequence?: number;
+  after: number;
+  limit: number;
 };
 export type Binding = {
   thread: string;
@@ -58,6 +76,33 @@ export class Tasks {
     CREATE TABLE IF NOT EXISTS task_events(
       job TEXT REFERENCES task_jobs(job), sequence INTEGER NOT NULL, entry TEXT NOT NULL,
       PRIMARY KEY(job,sequence));
+    -- A search can span reconnects while its jobs move. Keep the state and order at
+    -- each change without copying event bodies or creating a record on each read.
+    CREATE TABLE IF NOT EXISTS task_activity(
+      seq INTEGER PRIMARY KEY, job TEXT NOT NULL REFERENCES task_jobs(job),
+      token TEXT NOT NULL UNIQUE DEFAULT (hex(randomblob(16))),
+      at INTEGER NOT NULL DEFAULT (round(unixepoch('subsec')*1000)),
+      status TEXT NOT NULL, through INTEGER NOT NULL, ending INTEGER);
+    CREATE INDEX IF NOT EXISTS activity_job ON task_activity(job,seq);
+    INSERT INTO task_activity(job,at,status,through,ending)
+      SELECT t.job,unixepoch(coalesce((SELECT max(at) FROM events WHERE job=t.job),j.created))*1000,
+             j.status,coalesce((SELECT max(sequence) FROM task_events WHERE job=t.job),0),
+             (SELECT max(sequence) FROM task_events WHERE job=t.job
+                AND json_extract(entry,'$.kind') NOT IN ${trailingKinds})
+      FROM task_jobs t JOIN jobs j ON j.id=t.job
+      WHERE NOT EXISTS (SELECT 1 FROM task_activity a WHERE a.job=t.job);
+    CREATE TRIGGER IF NOT EXISTS task_transition AFTER INSERT ON events
+    WHEN EXISTS (SELECT 1 FROM task_jobs WHERE job=NEW.job) BEGIN
+      INSERT INTO task_activity(job,status,through)
+        SELECT id,status,coalesce((SELECT through FROM task_activity
+          WHERE job=NEW.job ORDER BY seq DESC LIMIT 1),0) FROM jobs WHERE id=NEW.job;
+    END;
+    CREATE TRIGGER IF NOT EXISTS task_activity_append AFTER INSERT ON task_events BEGIN
+      INSERT INTO task_activity(job,status,through,ending)
+        SELECT id,status,NEW.sequence,
+          CASE WHEN json_extract(NEW.entry,'$.kind') NOT IN ${trailingKinds} THEN NEW.sequence END
+        FROM jobs WHERE id=NEW.job;
+    END;
     `);
   }
   has(id: string) {
@@ -95,6 +140,81 @@ export class Tasks {
       model: String(row.model),
       effort: String(row.effort),
       ...(row.reason ? { reason: String(row.reason) } : {}),
+      ...effectSummary(this.db, id),
+    };
+  }
+  search(scope: string, query: TaskSearch) {
+    const { snapshot, status, brief, since, limit, offset } = query;
+    const fence = this.db
+      .prepare(
+        `
+      SELECT a.seq,a.token FROM task_activity a JOIN jobs j ON j.id=a.job
+      WHERE j.scope=? AND (? IS NULL OR a.token=?) ORDER BY a.seq DESC LIMIT 1`,
+      )
+      .get(scope, snapshot ?? null, snapshot ?? null);
+    if (!fence) return;
+    const rows = this.db
+      .prepare(
+        `
+      SELECT t.job,t.thread,t.effort,m.model,a.status,a.at,json_extract(j.input,'$.brief.input.brief') AS brief
+      FROM jobs j JOIN task_jobs t ON t.job=j.id JOIN job_models m ON m.job=j.id
+      JOIN task_activity a ON a.seq=(SELECT max(seq) FROM task_activity WHERE job=t.job AND seq<=?)
+      WHERE j.scope=? AND t.version=1 AND (? IS NULL OR a.status=?) AND a.at>=?
+        AND instr(lower(json_extract(j.input,'$.brief.input.brief')),lower(?))>0
+      ORDER BY a.at DESC,a.seq DESC LIMIT ? OFFSET ?`,
+      )
+      .iterate(
+        fence.seq!,
+        scope,
+        status ?? null,
+        status ?? null,
+        since ? Date.parse(since) : 0,
+        brief ?? '',
+        limit + 1,
+        offset,
+      );
+    return { snapshot: String(fence.token), rows };
+  }
+  entries(scope: string, query: ThreadRead) {
+    const { thread_id, after, sequence, kind, limit } = query;
+    const row = this.db
+      .prepare(
+        `
+      SELECT t.job,t.launch,t.turn,j.status,json_extract(j.input,'$.brief.workspace') AS workspace,
+        (SELECT count(*) FROM task_events WHERE job=t.job) AS retained,
+        (SELECT through FROM task_activity WHERE job=t.job ORDER BY seq DESC LIMIT 1) AS through
+      FROM task_jobs t JOIN jobs j ON t.job=j.id
+      WHERE j.scope=? AND t.thread=? AND t.version=1`,
+      )
+      .get(scope, thread_id);
+    if (!row) return;
+    const through = Number(row.through);
+    const rows = this.db
+      .prepare(
+        `
+      SELECT e.sequence,e.entry FROM task_events e
+      WHERE e.job=? AND e.sequence>? AND e.sequence<=?
+        AND (? IS NULL OR e.sequence=?) AND (? IS NULL OR json_extract(e.entry,'$.kind')=?)
+      ORDER BY e.sequence LIMIT ?`,
+      )
+      .iterate(
+        row.job!,
+        after,
+        through,
+        sequence ?? null,
+        sequence ?? null,
+        kind ?? null,
+        kind ?? null,
+        limit + 1,
+      );
+    return {
+      job: String(row.job),
+      turn: Number(row.turn),
+      launch: String(row.launch),
+      workspace: String(row.workspace),
+      through,
+      rows,
+      missing: through !== row.retained || (!through && row.status === 'completed'),
     };
   }
   append(scope: string, event: TaskEntry) {
@@ -105,7 +225,7 @@ export class Tasks {
       SELECT t.job,?,? FROM task_jobs t JOIN jobs j ON j.id=t.job
       WHERE j.scope=? AND t.job=? AND t.thread=? AND t.turn=? AND t.launch=?
       AND j.status IN ('running','draining') AND j.held=1
-      AND ?=1+COALESCE((SELECT MAX(sequence) FROM task_events WHERE job=t.job),0)`,
+      AND ?=1+COALESCE((SELECT through FROM task_activity WHERE job=t.job ORDER BY seq DESC LIMIT 1),0)`,
       )
       .run(sequence, JSON.stringify(event), scope, job, thread, turn, launch, sequence);
     return row.changes === 1;
@@ -127,28 +247,40 @@ export class Tasks {
       )
       .get(scope, id);
     if (!row) return;
-    const saved: TaskResult | undefined = row.result ? JSON.parse(String(row.result)) : undefined;
-    return this.resolveResult(id, saved, row.status === 'completed' && saved?.complete === true);
+    const saved: (TaskResult & { ending?: number }) | undefined = row.result
+      ? JSON.parse(String(row.result))
+      : undefined;
+    return this.resolveResult(
+      id,
+      saved,
+      row.status === 'completed' && saved?.complete === true,
+      saved?.ending,
+    );
+  }
+  private ending(id: string) {
+    return Number(
+      this.db.prepare('SELECT max(ending) AS sequence FROM task_activity WHERE job=?').get(id)!.sequence,
+    );
   }
   resolveResult(
     id: string,
     outcome: { answer?: string; stop?: string } | undefined,
     complete: boolean,
+    savedEnding?: number,
   ): TaskResult | undefined {
     const stop = terminalStop.safeParse(outcome?.stop).data;
     const saved: TaskResult | undefined =
       outcome?.answer !== undefined && stop
         ? { answer: outcome.answer, stop, complete: complete && stop === 'stop', origin: 'worker' }
         : undefined;
-    // A message can commit before the worker exit. Never search past a later turn or attempt.
+    // The final message can precede worker exit or disappear independently of
+    // the saved answer. Never promote an earlier event across a missing ending.
+    const ending = this.ending(id);
+    if (!ending) return saved;
     const last = this.db
-      .prepare(
-        `SELECT entry FROM task_events WHERE job=?
-      AND json_extract(entry,'$.kind') NOT IN ('error','check','compaction')
-      ORDER BY sequence DESC LIMIT 1`,
-      )
-      .get(id);
-    if (!last) return saved;
+      .prepare('SELECT entry FROM task_events WHERE job=? AND sequence=?')
+      .get(id, ending);
+    if (!last) return savedEnding === ending ? saved : undefined;
     const entry: TaskEntry = JSON.parse(String(last.entry));
     if (entry.kind === 'answer') return saved;
     const message = terminalMessage.safeParse(entry).data;
@@ -161,7 +293,9 @@ export class Tasks {
       return { answer: data.text, stop: data.stop, complete: false, origin: 'worker' };
   }
   saveResult(id: string, result: TaskResult) {
-    this.db.prepare('UPDATE task_jobs SET result=? WHERE job=?').run(JSON.stringify(result), id);
+    this.db
+      .prepare('UPDATE task_jobs SET result=? WHERE job=?')
+      .run(JSON.stringify({ ...result, ending: this.ending(id) }), id);
   }
   private prior(
     scope: string,

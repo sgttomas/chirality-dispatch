@@ -1,6 +1,13 @@
 import { Admission } from './admission.ts';
 import type { Capacity, Priority } from './capacity/index.ts';
-import { Tasks, type TaskEntry, type TaskReceipt } from './journal/tasks.ts';
+import { Effects, type EffectCall, type Receipt } from './journal/effects.ts';
+import {
+  Tasks,
+  type TaskEntry,
+  type TaskReceipt,
+  type TaskSearch,
+  type ThreadRead,
+} from './journal/tasks.ts';
 import type { ProjectPolicy, TaskInput } from './brief/index.ts';
 import {
   checkTurn,
@@ -67,6 +74,7 @@ export class Ledger {
   private db: DatabaseSync;
   private admission: Admission;
   private tasks: Tasks;
+  private effects: Effects;
   constructor(path: string, limit?: Capacity) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
@@ -86,6 +94,7 @@ export class Ledger {
   `);
     this.admission = new Admission(this.db);
     this.tasks = new Tasks(this.db, this.admission);
+    this.effects = new Effects(this.db);
     if (limit) this.configure(limit);
   }
   submitTask(scope: string, key: string, input: TaskInput, policy: ProjectPolicy, predecessor?: string) {
@@ -108,6 +117,34 @@ export class Ledger {
   }
   readTask(scope: string, id: string) {
     return this.tasks.read(scope, id);
+  }
+  searchTasks(scope: string, query: TaskSearch) {
+    return this.tasks.search(scope, query);
+  }
+  threadEntries(scope: string, query: ThreadRead) {
+    return this.tasks.entries(scope, query);
+  }
+  grantEffect(scope: string, call: EffectCall, expires = Infinity) {
+    return this.transaction(() => {
+      if (!this.effects.grant(scope, call, expires)) return false;
+      this.event(call.job, 'operation_granted', call);
+      return true;
+    });
+  }
+  receiveEffect(scope: string, call: EffectCall, outcome: Receipt) {
+    return this.transaction(() => {
+      if (!this.effects.settle(scope, call, outcome, 'worker')) return false;
+      this.event(call.job, 'operation_receipt', { ...call, outcome });
+      return true;
+    });
+  }
+  // Local evidence can settle an individual effect. Release needs a separate idle check.
+  reconcileEffect(scope: string, call: EffectCall, outcome: Receipt, evidence: string) {
+    return this.transaction(() => {
+      if (!evidence.trim() || !this.effects.settle(scope, call, outcome, 'operator')) return false;
+      this.event(call.job, 'operation_reconciled', { ...call, outcome, evidence });
+      return true;
+    });
   }
   configure(limit: Capacity, model?: string) {
     this.transaction(() => this.admission.configure(limit, model));
@@ -477,7 +514,8 @@ export class Ledger {
       let state: Status,
         reason: string | null = null,
         findings = null;
-      if (!result.clean || result.failure === 'unconfirmed') {
+      if (isTask) this.effects.interrupt(id);
+      if (!result.clean || result.failure === 'unconfirmed' || (isTask && this.effects.unresolved(id))) {
         state = 'unknown';
         reason = 'reconcile_locally';
       } else if (row.status === 'draining') {
@@ -555,6 +593,7 @@ export class Ledger {
         this.db
           .prepare("UPDATE jobs SET status='unknown',reason='reconcile_locally' WHERE id=?")
           .run(id);
+        this.effects.interrupt(id);
         const t = this.turn(id);
         if (t?.effect === 'in_flight') this.save(id, { ...t, effect: 'unknown' });
         if (t?.next) this.dropQueued(t.next, 'restart_unconfirmed');
@@ -571,6 +610,7 @@ export class Ledger {
   }
   reconcile(id: string) {
     return this.transaction(() => {
+      if (this.effects.unresolved(id)) return false;
       if (
         !this.db
           .prepare(

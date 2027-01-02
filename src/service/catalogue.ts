@@ -1,7 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { taskViews } from '../threads/result.ts';
+import { threadViews, type SessionSource } from '../threads/read.ts';
 import type { Dispatch } from '../dispatch.ts';
-import { submission, taskJob, statusRequest, resultRequest } from './protocol.ts';
+import {
+  submission,
+  taskJob,
+  statusRequest,
+  resultRequest,
+  findRequest,
+  threadRequest,
+} from './protocol.ts';
 
 function respond(call: () => object) {
   let result: object;
@@ -16,9 +24,30 @@ function respond(call: () => object) {
   };
 }
 
-export function taskTools(dispatch: Dispatch, scope: string) {
+export function taskTools(dispatch: Dispatch, scope: string, source?: SessionSource) {
   const server = new McpServer({ name: 'chirality-dispatch-task', version: '1.0.0' });
   const views = taskViews(dispatch.ledger, scope);
+  const threads = threadViews(dispatch.ledger, scope, source);
+  server.registerTool(
+    'find_tasks',
+    {
+      description:
+        'Find accessible TASKs, most recent activity first. Filter by brief substring, status and UTC since. Repeat filters with next as cursor to continue this search.',
+      inputSchema: findRequest,
+      annotations: { readOnlyHint: true },
+    },
+    (input) => respond(() => threads.find(input)),
+  );
+  server.registerTool(
+    'read_thread',
+    {
+      description:
+        'Read ordered TASK events by thread_id, optionally selecting kind or sequence. Repeat filters with next as cursor to continue, or position to read later changes. Concatenate fragment.text in offset order and parse the JSON for large events. Check history and session separately.',
+      inputSchema: threadRequest,
+      annotations: { readOnlyHint: true },
+    },
+    (input) => respond(() => threads.read(input)),
+  );
   server.registerTool(
     'start_task',
     {

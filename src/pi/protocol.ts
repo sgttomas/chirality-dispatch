@@ -1,4 +1,5 @@
 import type { ResolvedBrief } from '../brief/index.ts';
+import type { EffectRequest } from './effects.ts';
 
 type Identity = { launch: string; job: string; thread: string; turn: number };
 export type TaskLaunch = Identity & {
@@ -8,9 +9,10 @@ export type TaskLaunch = Identity & {
   brief: ResolvedBrief;
   sessionDir: string;
   limits?: { contextWindow: number; maxTokens: number };
+  fixture?: { extension: string; url: string; name: 'mutate' };
 };
 
-type Tool = { operation: string; name: string };
+type Tool = { operation: string; name: string; parent?: string };
 export type Observation =
   | {
       origin: 'pi';
@@ -43,7 +45,11 @@ export type Observation =
       data: { role: 'user'; text: string };
     }
   | { origin: 'pi'; kind: 'tool_call'; data: Tool & { args: unknown } }
-  | { origin: 'tool'; kind: 'operation'; data: Tool & { effect: 'read' } }
+  | {
+      origin: 'tool';
+      kind: 'operation';
+      data: Tool & { effect: 'read' | 'grant_requested' | 'reported_applied' | 'reported_failed' };
+    }
   | { origin: 'tool'; kind: 'tool_result'; data: Tool & { result: unknown; isError: boolean } }
   | {
       origin: 'pi';
@@ -57,4 +63,7 @@ export type TaskOutcome = {
   stop?: string;
   failure?: 'worker_error' | 'unconfirmed' | 'invalid_tool' | 'invalid_answer';
 };
-export type TaskMessage = { kind: 'event'; detail: TaskEvent } | { kind: 'result'; detail: TaskOutcome };
+export type TaskMessage =
+  | { kind: 'event'; detail: TaskEvent }
+  | { kind: 'effect'; detail: EffectRequest }
+  | { kind: 'result'; detail: TaskOutcome };
