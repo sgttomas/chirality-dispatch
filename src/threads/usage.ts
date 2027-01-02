@@ -26,11 +26,16 @@ type Attempt = {
   gap?: 'missing_request' | 'missing_result' | 'inconsistent';
 };
 
-function display(row: Attempt, active: boolean) {
+function display(row: Attempt, canStream: boolean, seen: Set<string>) {
   const { sequence, invocation, attempt, started_ms, result_sequence } = row;
-  const result = row.gap ? undefined : row.result;
-  const pending = !row.gap && !result && active;
-  let gap = row.gap ?? result?.gap ?? null;
+  const response = row.gap ? undefined : row.result;
+  // A retained receipt still identifies an earlier send if its result was lost.
+  const id = response?.requestId?.toLowerCase() ?? (row.gap === 'inconsistent' ? null : row.receipt);
+  const repeated = id && seen.has(id) && response?.status === 200;
+  if (id) seen.add(id);
+  const result = repeated ? undefined : response;
+  const pending = !row.gap && !response && canStream;
+  let gap = repeated ? 'unmatched' : (row.gap ?? result?.gap ?? null);
   if (!gap && !result && !pending) gap = attempt === null ? 'missing_request' : 'missing_result';
   if (!gap && result && started_ms === null) gap = 'incomplete';
   return {
@@ -39,8 +44,8 @@ function display(row: Attempt, active: boolean) {
     invocation,
     attempt,
     started_ms,
-    request_id: result?.requestId ?? null,
-    http_status: result?.status ?? null,
+    request_id: response?.requestId ?? null,
+    http_status: response?.status ?? null,
     total_input: result?.total_input ?? null,
     cached_input: result?.cached_input ?? null,
     fresh_input: result?.fresh_input ?? null,
@@ -76,6 +81,7 @@ export function taskUsage(ledger: Ledger, scope: string, job_id: string) {
   const measured = new Set<number>();
   const requests = new Map<number, Attempt>();
   const rows: Attempt[] = [];
+  let open: Attempt | undefined;
   let lastInvocation = 0;
   let lastAttempt = 0;
   for (const event of source.events) {
@@ -110,17 +116,13 @@ export function taskUsage(ledger: Ledger, scope: string, job_id: string) {
         invalid();
         continue;
       }
-      if (!invocations.has(data.attempt)) invocations.set(data.attempt, sequence);
-      // In the serial provider a response can corroborate only the open send.
-      const open = requests.get(lastAttempt);
-      if (
-        data.phase === 'response' &&
-        open?.result_sequence === null &&
-        open.invocation === data.attempt
-      ) {
-        if (open.receipt !== undefined) open.gap = 'inconsistent';
-        open.receipt = data.requestId?.toLowerCase() ?? null;
-      }
+      // Only the current serial send can have produced this response. A
+      // contradictory invocation cannot turn it into an unrelated legacy hook.
+      if (data.phase === 'start') open = undefined;
+      if (open) {
+        if (open.invocation !== data.attempt || open.receipt !== undefined) open.gap = 'inconsistent';
+        else open.receipt = data.requestId?.toLowerCase() ?? null;
+      } else if (!invocations.has(data.attempt)) invocations.set(data.attempt, sequence);
       continue;
     }
     const data = measurement.safeParse(entry.data).data;
@@ -138,11 +140,13 @@ export function taskUsage(ledger: Ledger, scope: string, job_id: string) {
       result_sequence: null,
     };
     if (attempt === undefined) {
+      open = undefined;
       rows.push({ ...row, gap: 'missing_request' });
       continue;
     }
     const prior = requests.get(attempt);
     if (!prior) {
+      open = data.phase === 'request' ? row : undefined;
       requests.set(attempt, row);
       rows.push(row);
       if (attempt > lastAttempt + 1)
@@ -172,6 +176,7 @@ export function taskUsage(ledger: Ledger, scope: string, job_id: string) {
       if (data.phase === 'request') prior.started_ms = null;
       invalid();
     } else {
+      open = undefined;
       prior.result_sequence = sequence;
       if (data.phase === 'gap') prior.gap ??= 'missing_result';
       else if (
@@ -194,8 +199,18 @@ export function taskUsage(ledger: Ledger, scope: string, job_id: string) {
     });
   }
   rows.sort((a, b) => a.sequence - b.sequence);
-  const attempts = rows.map((row, i) => display(row, active && i === rows.length - 1));
+  // A question or a completed assistant/tool step closes earlier sends only.
+  const seen = new Set<string>();
+  const streaming =
+    source.status === 'running' || (source.status === 'draining' && !source.exitedWhileDraining);
+  const latest = streaming ? rows.at(-1) : undefined;
+  const attempts = rows.map((row) =>
+    display(row, row === latest && row.sequence > source.closedThrough, seen),
+  );
   if (history === 'missing') gaps.push({ sequence: null, gap: 'missing_history' });
+  // Complete observations alone cannot establish the final inventory.
+  if (source.status === 'cleaning') gaps.push({ sequence: null, gap: 'cleanup_pending' });
+  if (source.status === 'unknown') gaps.push({ sequence: null, gap: 'outcome_unknown' });
   if (!attempts.length && !active && !['accepted', 'queued'].includes(source.status))
     gaps.push({ sequence: null, gap: 'no_observations' });
   return {

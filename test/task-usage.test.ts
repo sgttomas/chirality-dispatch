@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import type { TaskEntry } from '../src/journal/tasks.ts';
 import { Ledger } from '../src/ledger.ts';
 import { taskUsage } from '../src/threads/usage.ts';
+import { exitedLaunch } from './release-fixture.ts';
 
 const scope = 'project';
 const pair = { model: 'synthetic', effort: 'low' } as const;
@@ -37,7 +38,7 @@ const result = {
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'usage-reader-'));
   const file = join(root, 'ledger');
-  const ledger = new Ledger(file, { workers: 1, queue: 1 });
+  let ledger = new Ledger(file, { workers: 1, queue: 1 });
   const db = new DatabaseSync(file);
   t.after(() => {
     db.close();
@@ -68,7 +69,13 @@ function fixture(t: TestContext) {
     assert.ok(view.status === 'ok');
     return view;
   }
-  return { db, ledger, id, append, finish, read };
+  function restart() {
+    ledger.close();
+    ledger = new Ledger(file);
+    ledger.recover();
+    return ledger;
+  }
+  return { db, ledger, id, append, finish, read, restart };
 }
 
 test('admission and worker clocks stay independent across missing, inverted and zero intervals', (t) => {
@@ -231,3 +238,203 @@ test('missing ordinals are explicit without inserting guesses into the attempt i
     { sequence: 1, gap: 'missing_attempt', from_attempt: 1, through_attempt: 2 },
   ]);
 });
+
+for (const mismatch of [
+  'invocation',
+  'duplicate',
+  'duplicate without hooks',
+  'retry duplicate',
+] as const) {
+  test('only the unsupported send loses usage on a receipt conflict: ' + mismatch, (t) => {
+    const { append, read, finish } = fixture(t);
+    const first = '12345678-1234-4123-8123-abcdefabcdef';
+    const last = randomUUID();
+    for (const attempt of [1, 2, 3]) {
+      const invocation = mismatch === 'retry duplicate' ? 1 : attempt;
+      const id =
+        attempt === 1
+          ? first
+          : attempt === 3
+            ? last
+            : mismatch === 'invocation'
+              ? randomUUID()
+              : first.toUpperCase();
+      if (mismatch !== 'duplicate without hooks' && (attempt === 1 || invocation !== 1))
+        append({ attempt: invocation, phase: 'start' }, 'attempt');
+      append({ ...request, invocation, attempt });
+      if (mismatch !== 'duplicate without hooks')
+        append(
+          {
+            phase: 'response',
+            attempt: attempt === 2 && mismatch === 'invocation' ? 1 : invocation,
+            requestId: id.toLowerCase(),
+          },
+          'attempt',
+        );
+      append({ ...result, invocation, attempt, requestId: id, cached_input: 0, fresh_input: 200 });
+    }
+    finish();
+    const view = read();
+    assert.equal(view.partial, true);
+    assert.deepEqual(
+      view.attempts.map((a) => [
+        a.attempt,
+        a.gap,
+        a.total_input,
+        a.cached_input,
+        a.fresh_input,
+        a.output,
+        a.first_token_ms,
+      ]),
+      [
+        [1, null, 200, 0, 200, 17, 0],
+        [2, mismatch === 'invocation' ? 'inconsistent' : 'unmatched', null, null, null, null, null],
+        [3, null, 200, 0, 200, 17, 0],
+      ],
+    );
+  });
+}
+
+test('a later assistant or tool closes only earlier sends and legacy invocations', (t) => {
+  const { append, read, ledger, id, db } = fixture(t);
+  append({ phase: 'start', attempt: 1 }, 'attempt');
+  assert.equal(read().attempts[0]?.pending, true);
+  const text = 'Large body.'.repeat(12000);
+  append({ role: 'assistant', text, hasToolCall: true, stop: 'toolUse' }, 'message', 'worker');
+  assert.equal(read().attempts[0]?.gap, 'missing_request');
+  append({ ...request, invocation: 2 });
+  append({ stage: 'queued' }, 'direction', 'caller');
+  assert.equal(read().attempts[1]?.pending, true);
+  append({ operation: 'read', name: 'read', args: {} }, 'tool_call', 'pi');
+  assert.equal(read().attempts[1]?.gap, 'missing_result');
+  append({ operation: 'read', name: 'read', result: text }, 'tool_result', 'tool');
+  append({ ...request, invocation: 3, attempt: 2 });
+  db.prepare('DELETE FROM task_events WHERE job=? AND sequence=4').run(id);
+  assert.equal(read().history, 'missing');
+  assert.equal(read().attempts[2]?.pending, true);
+  assert.ok(!JSON.stringify(ledger.taskUsageSource(scope, id)).includes(text));
+});
+
+test('a repeated ID marked unmatched by the adapter retains its own request identity', (t) => {
+  const { append, read, finish } = fixture(t);
+  append(request);
+  append(result);
+  append({ ...request, attempt: 2 });
+  append({
+    ...result,
+    attempt: 2,
+    gap: 'unmatched',
+    total_input: null,
+    cached_input: null,
+    fresh_input: null,
+    output: null,
+    first_token_ms: null,
+  });
+  finish();
+  assert.partialDeepStrictEqual(read().attempts[1], {
+    attempt: 2,
+    request_id: result.requestId,
+    http_status: 200,
+    gap: 'unmatched',
+    total_input: null,
+    first_token_ms: null,
+  });
+  const next = fixture(t);
+  next.append(request);
+  next.append(result);
+  next.finish();
+  assert.equal(next.read().partial, false);
+});
+
+test('withdrawal can leave a send pending until the separate worker exit', (t) => {
+  const { append, ledger, id, read } = fixture(t);
+  append(request);
+  assert.equal(ledger.cancelTask(scope, id).status, 'draining');
+  assert.equal(read().attempts[0]?.pending, true);
+  ledger.taskExited(scope, id, { stop: 'aborted' });
+  assert.equal(read().job_status, 'draining');
+  assert.equal(read().attempts[0]?.gap, 'missing_result');
+});
+
+test('a lost first result cannot transfer its receipt to another successful attempt', (t) => {
+  const { append, read, finish } = fixture(t);
+  append(request);
+  append({ phase: 'response', attempt: 1, requestId: result.requestId }, 'attempt');
+  append({ ...request, attempt: 2 });
+  append({ ...result, attempt: 2 });
+  finish();
+  assert.deepEqual(
+    read().attempts.map((a) => [a.gap, a.total_input]),
+    [
+      ['missing_result', null],
+      ['unmatched', null],
+    ],
+  );
+});
+
+for (const crash of ['tool', 'send']) {
+  test('recovery during a ' + crash + ' preserves known usage independently of the hold', async (t) => {
+    const { ledger, id, restart, append, read } = fixture(t);
+    const checks = await exitedLaunch(ledger, id, scope);
+    append(request);
+    append(result);
+    const known = read().attempts[0]!;
+    assert.equal(known.first_token_ms, 0);
+    append(
+      { role: 'assistant', text: 'Read.', stop: 'toolUse', hasToolCall: true },
+      'message',
+      'worker',
+    );
+    append({ name: 'read', operation: 'read', args: {} }, 'tool_call', 'pi');
+    if (crash === 'send') append({ ...request, invocation: 2, attempt: 2 });
+    const reopened = restart();
+    const uncertain = read();
+    assert.equal(uncertain.job_status, 'unknown');
+    assert.equal(uncertain.history, 'present');
+    assert.equal(uncertain.partial, true);
+    assert.deepEqual(uncertain.gaps, [{ sequence: null, gap: 'outcome_unknown' }]);
+    assert.deepEqual(uncertain.attempts[0], known);
+    assert.equal(uncertain.attempts.length, crash === 'send' ? 2 : 1);
+    if (crash === 'send') {
+      assert.equal(uncertain.attempts[1]!.gap, 'missing_result');
+      assert.ok(!uncertain.attempts[1]!.pending);
+    }
+    assert.partialDeepStrictEqual(reopened.taskProgress(scope, id), { cleanup_pending: true });
+    assert.ok(await reopened.reconcile(id, checks));
+    assert.partialDeepStrictEqual(reopened.taskProgress(scope, id), { cleanup_pending: false });
+    restart();
+    assert.deepEqual(read(), uncertain);
+  });
+}
+
+for (const outcome of ['clean', 'failed drainage', 'unconfirmed exit']) {
+  test('worker exit keeps the measured row provisional until cleanup: ' + outcome, (t) => {
+    const { ledger, id, append, read } = fixture(t);
+    append(request);
+    append(result);
+    const known = read().attempts;
+    ledger.taskExited(scope, id, { stop: 'aborted' });
+    const cleaning = read();
+    assert.equal(cleaning.job_status, 'cleaning');
+    assert.equal(cleaning.partial, true);
+    assert.deepEqual(cleaning.gaps, [{ sequence: null, gap: 'cleanup_pending' }]);
+    assert.deepEqual(cleaning.attempts, known);
+    ledger.finish(
+      id,
+      {
+        clean: outcome !== 'failed drainage',
+        stop: 'aborted',
+        failure: outcome === 'unconfirmed exit' ? 'unconfirmed' : 'worker_error',
+      },
+      false,
+    );
+    const settled = read();
+    assert.equal(settled.job_status, outcome === 'clean' ? 'failed' : 'unknown');
+    assert.equal(settled.partial, outcome !== 'clean');
+    assert.deepEqual(
+      settled.gaps,
+      outcome === 'clean' ? [] : [{ sequence: null, gap: 'outcome_unknown' }],
+    );
+    assert.deepEqual(settled.attempts, known);
+  });
+}

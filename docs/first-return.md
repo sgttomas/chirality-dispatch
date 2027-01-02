@@ -126,7 +126,7 @@ assess the handoff without manual identifiers.
 | `direct_task` | Answer, steer or stop the active turn. Check `task_status` for the current `turn`, open question and instruction dispositions. |
 | `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. Use `wait_task` for cleanup and check any outstanding effects. |
 
-The service offers ten TASK operations. The bridge adds `recover_task`
+The bridge adds `recover_task` to the service's TASK operations
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -278,13 +278,23 @@ the work itself. A job outside the connected client and project gives
   request creation to first generated content on the worker clock.
   `started_ms` is relative to that worker's monotonic clock. Never
   subtract timestamps across clocks or include queue time in token latency.
-- Read `partial`, `history`, `gaps` and each row's `gap`. An interrupted
-  request can retain its observed timing. A request marked `pending`
-  can be read again on the same job. Older records may identify only a
-  provider invocation, with a null attempt and a `missing_request` gap.
-  Missing history can leave only part of the inventory. Report the gaps
-  alongside supported values and avoid inferring a total from incomplete
-  rows. Usage cannot settle an uncertain job or authorize release.
+- A row marked `pending` can still receive a result. Read the same job
+  again later. If a subsequent assistant reply, tool step or question
+  shows that generation ended, a lost result gives `missing_result`.
+  Older records may identify only a provider invocation, with a null
+  attempt and a `missing_request` gap. A contradictory receipt gives
+  `inconsistent`. A repeated request ID in one launch leaves the later
+  successful response `unmatched`. An interrupted request can retain
+  its observed timing.
+- Check `partial`, `history` and the turn's `gaps` even when every
+  displayed request has complete counts. During `cleaning`, the
+  `cleanup_pending` gap means the inventory is provisional. An
+  `outcome_unknown` gap means the turn's outcome remains uncertain,
+  even if the operator has since released its capacity. Use `wait_task`
+  to check for a current hold. Both gaps preserve the supported rows
+  and neither implies another request. Report gaps alongside measured
+  values and avoid inferring a total from incomplete history. Usage
+  cannot settle an uncertain job or authorize release.
 
 The [transport comparison](../test/usage-transport.test.ts) checks
 synthetic frames through project HTTPS and the stdio bridge. Live provider
