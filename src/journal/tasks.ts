@@ -513,6 +513,7 @@ export type TaskEntry = {
     | 'operation'
     | 'tool_result'
     | 'attempt'
+    | 'measurement'
     | 'compaction'
     | 'error'
     | 'question'

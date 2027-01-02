@@ -1,5 +1,6 @@
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
+import { measurement } from '../inference/measurements.ts';
 import { directionChannel } from './directions.ts';
 import { compactIfNeeded } from './compaction.ts';
 import { checkMaterials } from '../brief/materials.ts';
@@ -25,6 +26,8 @@ export function observe(e: JsonAgentSessionEvent): Observation | undefined {
   if (e.type === 'entry_appended' && e.entry.type === 'custom') {
     if (e.entry.customType === 'dispatch-attempt')
       return { origin: 'provider', kind: 'attempt', data: attempt.parse(e.entry.data) };
+    if (e.entry.customType === 'dispatch-measurement')
+      return { origin: 'provider', kind: 'measurement', data: measurement.parse(e.entry.data) };
     if (e.entry.customType === 'dispatch-read')
       return { origin: 'tool', kind: 'operation', data: operation.parse(e.entry.data) };
   }

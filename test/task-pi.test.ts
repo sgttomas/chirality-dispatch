@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -24,7 +25,7 @@ import { Dispatch } from '../src/dispatch.ts';
 import { Ledger } from '../src/ledger.ts';
 import { directionChannel } from '../src/pi/directions.ts';
 import { execute } from '../src/pi/execute.ts';
-import { readSource } from '../src/pi/extension.ts';
+import taskTools, { readSource } from '../src/pi/extension.ts';
 import { readMaterial } from '../src/pi/materials.ts';
 import type { TaskLaunch, TaskEvent, TaskOutcome, TaskMessage } from '../src/pi/protocol.ts';
 import { digest, inspectSession, latestLaunch, resumeIssue } from '../src/pi/session.ts';
@@ -76,6 +77,87 @@ function stream(res: ServerResponse, chunks: unknown[], stop?: string) {
     res.end('data: [DONE]\n\n');
   }
 }
+
+test('Pi observes only the configured completions POST and closes an abandoned invocation first', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'task-endpoint-'));
+  const env = process.env;
+  t.after(() => {
+    process.env = env;
+    rmSync(home, { recursive: true, force: true });
+  });
+  process.env = {
+    HOME: home,
+    PI_CODING_AGENT_DIR: home,
+    DISPATCH_WORKSPACE: home,
+    DISPATCH_TURN: JSON.stringify({ model: 'synthetic' }),
+  };
+  for (const port of [80, 12345]) {
+    const baseUrl = 'http://127.0.0.1:' + port + '/v1';
+    const hooks = new Map<string, (...args: unknown[]) => void>();
+    const entries: unknown[] = [];
+    taskTools({
+      on: (name: string, hook: (...args: unknown[]) => void) => hooks.set(name, hook),
+      getActiveTools: () => [],
+      getAllTools: () => [],
+      appendEntry: (name: string, data: unknown) => {
+        if (name !== 'dispatch-session') entries.push(data);
+      },
+    } as unknown as Parameters<typeof taskTools>[0]);
+    const fire = (name: string, ...args: unknown[]) => hooks.get(name)!(...args);
+    try {
+      fire('session_start', {}, { cwd: home, isProjectTrusted: () => false, model: { baseUrl } });
+      const endpoint = baseUrl + '/chat/completions';
+      function publish(url: string, method = 'POST') {
+        const request = new Request(url, { method });
+        const { origin, pathname, search } = new URL(request.url);
+        channel('undici:request:create').publish({
+          request: { method, origin, path: pathname + search },
+        });
+      }
+      fire('before_provider_request');
+      publish(endpoint, 'GET');
+      publish(endpoint + '?other');
+      publish(endpoint + '/other');
+      publish(endpoint.replace('127.0.0.1', '127.0.0.2'));
+      publish(endpoint.replace(':' + port, ':54321'));
+      fire('before_provider_request');
+      publish(endpoint);
+      fire('before_provider_request');
+      fire('message_end', { message: { role: 'assistant', stopReason: 'error' } });
+      assert.deepEqual(entries, [
+        { phase: 'start', attempt: 1 },
+        { phase: 'gap', invocation: 1, gap: 'missing_request', model: 'synthetic' },
+        { phase: 'start', attempt: 2 },
+        {
+          phase: 'request',
+          invocation: 2,
+          attempt: 1,
+          model: 'synthetic',
+          started_ms: (entries[3] as { started_ms: number }).started_ms,
+        },
+        {
+          phase: 'result',
+          invocation: 2,
+          attempt: 1,
+          model: 'synthetic',
+          status: null,
+          requestId: undefined,
+          total_input: null,
+          cached_input: null,
+          fresh_input: null,
+          output: null,
+          first_token_ms: null,
+          gap: 'missing_headers',
+        },
+        { phase: 'start', attempt: 3 },
+        { phase: 'gap', invocation: 3, gap: 'missing_request', model: 'synthetic' },
+      ]);
+      assert.equal(typeof entries[3]!.started_ms, 'number');
+    } finally {
+      fire('session_shutdown');
+    }
+  }
+});
 
 async function fixture(t: TestContext, serve: (res: ServerResponse, index: number) => void) {
   const root = mkdtempSync(join(tmpdir(), 'task-pi-'));
@@ -201,13 +283,17 @@ test('private RPC verifies a fresh low effort session, reads one source and pres
       'session',
       'message',
       'attempt',
+      'measurement',
       'attempt',
+      'measurement',
       'message',
       'tool_call',
       'operation',
       'tool_result',
       'attempt',
+      'measurement',
       'attempt',
+      'measurement',
       'message',
     ],
   );

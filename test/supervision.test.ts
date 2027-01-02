@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect, inspectMemory, receipts } from '../src/activity.ts';
 import { systemPressure } from '../src/inference/pressure.ts';
-import type { TaskLaunch } from '../src/pi/protocol.ts';
+import type { Observation, TaskLaunch } from '../src/pi/protocol.ts';
 import { taskEvents } from '../src/supervision/events.ts';
 import { drain } from '../src/supervision/drain.ts';
 import { taskExecutor, type LocalModel, type TaskEvent } from '../src/worker.ts';
@@ -248,6 +248,110 @@ function assignment(local: LocalModel, workspace: string): TaskLaunch {
   };
 }
 
+test('gaps close only their own pending request or invocation, exactly once', (t) => {
+  const model = 'assigned';
+  const task = assignment({ model, baseUrl: 'http://127.0.0.1:80/v1', apiKey: 'fixture' }, scratch(t));
+  const { thread, launch, job, turn } = task;
+  const identity = { thread, launch, job, turn };
+  const start: Observation = {
+    origin: 'provider',
+    kind: 'attempt',
+    data: { phase: 'start', attempt: 1 },
+  };
+  const fields = { model, invocation: 1 };
+  const request: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: { ...fields, phase: 'request', attempt: 1, started_ms: 0 },
+  };
+  const missing: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: { ...fields, phase: 'gap', gap: 'missing_request' },
+  };
+  const lost: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: { ...fields, phase: 'gap', gap: 'missing_result', attempt: 1 },
+  };
+  const result: Observation = {
+    origin: 'provider',
+    kind: 'measurement',
+    data: {
+      ...fields,
+      phase: 'result',
+      attempt: 1,
+      status: null,
+      gap: 'missing_headers',
+      total_input: null,
+      cached_input: null,
+      fresh_input: null,
+      output: null,
+      first_token_ms: null,
+    },
+  };
+  function replay(...entries: Observation[]) {
+    const events: TaskEvent[] = [];
+    const relay = taskEvents(task, (e) => events.push(e));
+    const accept = (e: Observation) => relay.accept({ ...identity, sequence: events.length + 1, ...e });
+    accept({
+      kind: 'session',
+      origin: 'pi',
+      data: {
+        session: thread,
+        model,
+        effort: 'low',
+        provider: 'local',
+        agentRetry: false,
+        providerRetries: 0,
+        compaction: false,
+        contextWindow: 8192,
+        maxTokens: 2048,
+      },
+    });
+    entries.forEach(accept);
+    return { events, accept, relay };
+  }
+  for (const [prefix, expected] of [
+    [[start], missing],
+    [[start, request], lost],
+  ] as const) {
+    const { events, relay } = replay(...prefix);
+    relay.interrupted();
+    relay.interrupted();
+    assert.equal(events.length, prefix.length + 2);
+    assert.deepEqual(events.at(-1), { ...identity, sequence: events.length, ...expected });
+    assert.equal(relay.attributed([]), false);
+  }
+  for (const prefix of [[], [start, missing], [start, request, lost], [start, request, result]]) {
+    const { events, accept, relay } = replay(...prefix);
+    for (const gap of [missing, lost]) assert.throws(() => accept(gap));
+    relay.interrupted();
+    assert.equal(events.length, prefix.length + 1);
+  }
+  assert.throws(() => replay(start, lost));
+  assert.throws(() => replay(start, request, missing));
+  assert.throws(() => replay(start, missing, request));
+  assert.throws(() => replay(start, request, lost, result));
+  assert.throws(() => replay(start, request, { ...lost, data: { ...lost.data, attempt: 99 } }));
+  assert.throws(() => replay(start, { ...missing, data: { ...missing.data, invocation: 2 } }));
+  const second = { ...start, data: { ...start.data, attempt: 2 } };
+  assert.throws(() => replay(second, missing));
+  assert.throws(() => replay(start, second));
+  assert.throws(() => replay(start, request, second));
+  const retry = { ...request, data: { ...request.data, attempt: 2 } };
+  assert.throws(() => replay(start, request, result, retry, lost));
+  const retried = replay(start, request, result, retry);
+  retried.relay.interrupted();
+  assert.deepEqual(retried.events.at(-1)?.data, { ...lost.data, attempt: 2 });
+  const failed = replay(start, { kind: 'error', origin: 'pi', data: { reason: 'worker_error' } });
+  failed.relay.interrupted();
+  assert.deepEqual(failed.events.at(-1)?.data, missing.data);
+  const { relay, events } = replay(start, request, result, second);
+  relay.interrupted();
+  assert.deepEqual(events.at(-1)?.data, { ...missing.data, invocation: 2 });
+});
+
 function stream(res: ServerResponse, id: string, tool: boolean) {
   const delta = tool
     ? {
@@ -405,13 +509,17 @@ test(
         'session',
         'message',
         'attempt',
+        'measurement',
         'attempt',
+        'measurement',
         'message',
         'tool_call',
         'operation',
         'tool_result',
         'attempt',
+        'measurement',
         'attempt',
+        'measurement',
         'message',
       ],
     );
@@ -436,6 +544,21 @@ test(
         [e.job, e.thread, e.turn, e.launch, e.sequence],
         [job.job, job.thread, job.turn, job.launch, index + 1],
       );
+    }
+    // A plausible report from a different request is still unusable.
+    const report = events[5]!;
+    assert.ok(report.kind === 'measurement' && report.data.phase === 'result');
+    const prefix = events.slice(0, 5);
+    for (const changed of [
+      { model: 'other' },
+      { attempt: 2 },
+      { invocation: 2 },
+      { requestId: randomUUID() },
+    ]) {
+      const invalid = taskEvents(job, () => {});
+      for (const e of prefix) invalid.accept(e);
+      assert.throws(() => invalid.accept({ ...report, data: { ...report.data, ...changed } }));
+      assert.equal(invalid.attributed(attempts), false);
     }
     const forwarded: TaskEvent[] = [];
     const relay = taskEvents(job, (e) => forwarded.push(e));
@@ -513,5 +636,61 @@ test(
     assert.equal(result.proof, 'requests');
     assert.equal(result.stop, 'aborted');
     assert.throws(() => process.kill(-pid, 0), { code: 'ESRCH' });
+  },
+);
+
+test(
+  'a killed TASK leaves an explicit request gap before worker exit',
+  { timeout: 20000 },
+  async (t) => {
+    const id = randomUUID();
+    let calls = 0;
+    const local = await serve(t, async (req, res) => {
+      if (req.url === '/api/status') return status(res, 0);
+      if (req.url === '/admin/api/activity') return reply(res, [activity([id])]);
+      assert.equal(req.url, '/v1/chat/completions');
+      for await (const _ of req) {
+      }
+      calls++;
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'x-omlx-request-id': id });
+      res.write(': open\n\n');
+    });
+    const task = assignment(local, scratch(t));
+    const events: TaskEvent[] = [];
+    let pid = 0;
+    const outcome = await taskExecutor(local, scratch(t))(
+      task,
+      AbortSignal.timeout(15000),
+      (kind, detail) => {
+        if (kind === 'launch') pid = (detail as { pid: number }).pid;
+        if (kind === 'event') {
+          const event = detail as TaskEvent;
+          events.push(event);
+          if (event.kind === 'attempt' && event.data.phase === 'response') {
+            assert.equal(event.data.requestId, id);
+            assert.ok(pid > 1);
+            process.kill(-pid, 'SIGKILL');
+          }
+        }
+        if (kind === 'worker_exit') assert.equal(events.at(-1)?.kind, 'measurement');
+      },
+    );
+    assert.equal(calls, 1);
+    assert.equal(outcome.failure, 'unconfirmed');
+    assert.equal(outcome.proof, 'idle');
+    const rows = events.filter((e) => e.kind === 'measurement');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.data.phase, 'request');
+    assert.deepEqual(rows[1]!.data, {
+      phase: 'gap',
+      gap: 'missing_result',
+      invocation: 1,
+      attempt: 1,
+      model: task.model,
+    });
+    assert.deepEqual(
+      events.map((e) => e.sequence),
+      events.map((_, i) => i + 1),
+    );
   },
 );

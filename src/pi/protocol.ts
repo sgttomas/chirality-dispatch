@@ -1,3 +1,4 @@
+import type { Measurement } from '../inference/measurements.ts';
 import type { ResolvedBrief } from '../brief/index.ts';
 import type { EffectRequest } from './effects.ts';
 
@@ -24,6 +25,7 @@ export type TaskLaunch = Identity & {
 
 type Tool = { operation: string; name: string; parent?: string };
 export type Observation =
+  | { origin: 'provider'; kind: 'measurement'; data: Measurement }
   | {
       origin: 'pi';
       kind: 'session';

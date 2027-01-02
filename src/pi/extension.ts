@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SettingsManager, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
@@ -7,12 +8,27 @@ import { taskInput } from '../brief/index.ts';
 import { readSource, readMaterial } from './materials.ts';
 import { registerAsk } from './directions.ts';
 import { checkpoint } from './compaction.ts';
+import { measurements } from '../inference/measurements.ts';
 import { requestStarted, requestReceived } from '../inference/receipts.ts';
 
 export { readSource };
 
 export default function taskTools(pi: ExtensionAPI) {
   const workspace = process.env.DISPATCH_WORKSPACE!;
+  const launch = JSON.parse(process.env.DISPATCH_TURN!);
+  const usage = measurements(launch.model, (data) => pi.appendEntry('dispatch-measurement', data));
+  const requests = channel('undici:request:create');
+  let endpoint: string | undefined;
+  function created(message: unknown) {
+    // A diagnostics subscriber must never throw into the transport.
+    try {
+      const { request } = message as { request: { method: string; origin: string; path: string } };
+      if (request.method === 'POST' && request.origin + request.path === endpoint)
+        usage.request(performance.now());
+    } catch {
+      // A missing request boundary cannot supply a timestamp.
+    }
+  }
   const materials =
     process.env.DISPATCH_MATERIALS === '1'
       ? taskInput.shape.materials.parse(
@@ -24,10 +40,14 @@ export default function taskTools(pi: ExtensionAPI) {
       projectTrusted: ctx.isProjectTrusted(),
     });
     if (settings.drainErrors().length) throw Error('Invalid settings');
+    // Pi's payload hook precedes retry. Observe the HTTP client creating
+    // each request in this isolated process, including headerless ones.
+    if (ctx.model) endpoint = new URL(ctx.model.baseUrl + '/chat/completions').href;
+    requests.subscribe(created);
     const tools = pi.getActiveTools();
     const definitions = pi.getAllTools();
     pi.appendEntry('dispatch-session', {
-      ...JSON.parse(process.env.DISPATCH_TURN!),
+      ...launch,
       workspace,
       materials,
       tools,
@@ -64,16 +84,33 @@ export default function taskTools(pi: ExtensionAPI) {
   pi.on('before_agent_start', (e) => {
     e.systemPromptOptions.forceSystemPrompt = process.env.DISPATCH_ROLE!;
   });
+  pi.on('session_shutdown', () => {
+    requests.unsubscribe(created);
+  });
   let attempt = 0;
   pi.on('before_provider_request', () => {
     requestStarted();
-    pi.appendEntry('dispatch-attempt', { attempt: ++attempt, phase: 'start' });
+    // Close any abandoned invocation before advancing the supervisor's ordinal.
+    usage.begin(++attempt);
+    pi.appendEntry('dispatch-attempt', { attempt, phase: 'start' });
   });
   pi.on('after_provider_response', (e) => {
     const requestId =
       e.status === 200 ? z.uuid().safeParse(e.headers['x-omlx-request-id']).data : undefined;
     requestReceived(requestId ?? '');
     pi.appendEntry('dispatch-attempt', { attempt, phase: 'response', requestId });
+    usage.response(e.status, e.headers['x-omlx-request-id']);
+  });
+  pi.on('provider_stream_event', (e) => {
+    usage.frame(
+      e.data,
+      performance.now(),
+      e.provider === 'local' && e.api === 'openai-completions' && e.model === launch.model,
+    );
+  });
+  pi.on('message_end', ({ message }) => {
+    if (message.role === 'assistant')
+      usage.end(['stop', 'toolUse', 'length'].includes(message.stopReason));
   });
   if (process.env.DISPATCH_ASK) registerAsk(pi, process.env.DISPATCH_ASK);
   if (process.env.DISPATCH_READ !== '1') return;
