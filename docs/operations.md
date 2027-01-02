@@ -91,21 +91,11 @@ increasing capacity. Do not release an uncertain reservation to raise throughput
 
 ### Capacity rollback
 
-1. Quiesce submitters. Inspect active and queued work locally using
-   `sqlite3 -readonly ../state/dispatch.sqlite "SELECT id,status,held FROM jobs WHERE held=1 OR status='queued'"`.
-   Allow admitted operations to settle. Cancel only authorized waiting jobs and
-   reconcile any uncertain outcomes. Preserve the private state and configuration.
-2. Set only `capacity` to `{"workers":1,"queue":0}` in the private config.
-   Keep existing client scopes and credentials. Run
-   `launchctl kill SIGTERM "gui/$(id -u)/local.chirality.dispatch"`.
-   KeepAlive restarts the service. Check the new PID and read
-   `SELECT workers,queue FROM limits` on the local ledger. A smaller limit
-   does not discard previously queued work.
-3. Verify a single lookup and its evidence. To roll back the executable as well,
-   stop the idle service, retain the current ledger and sessions, and restore the
-   preserved 0.2 app and its matching configuration. The old binary requires no
-   queued or held work and does not accept the capacity field. Never overwrite a
-   newer ledger with the pre-upgrade snapshot without accounting for later work.
+Follow the [operator checklist](operator-turnover.md) before changing limits
+or restarting. Preserve the queue, held reservations, original choices and
+receipts. SIGTERM requests withdrawal of active work. The LaunchAgent
+restarts automatically. A capacity change and an executable rollback have
+different prerequisites. **Keep installed replacement on hold.**
 
 ### Repeating the tests
 
@@ -163,9 +153,10 @@ node scripts/evidence.ts ../state "$JOB_ID"
 ```
 
 The local reader opens the private ledger read-only. With no identifier it
-lists recent jobs. Supply either identifier for a single report. Keep the
-output on the operator host. It includes launch events and any local
-reconciliation evidence.
+lists at most 20 recent jobs. For the wider inventory and its limits see
+[operator turnover](operator-turnover.md#inventory). Supply either identifier
+for a single report. Keep the output on the operator host. It includes
+launch events and any local reconciliation evidence.
 
 For a completed proof, check `recordMatches` and `verified` against the
 saved packet. Unchecked categories stay omitted. A missing packet cannot
@@ -184,10 +175,11 @@ intent can show `none`. Neither the evidence reader nor the benchmark
 and project readers recover or release jobs by reading them.
 
 SQLite uses WAL. Take a consistent SQLite backup for turnover, keeping the backup
-under the same access restrictions. For interactive review also retain the private Pi session directory at
-`state/sessions/<session_id>`. It contains local history. A database backup
-alone can reproduce the evidence but cannot resume the conversation. Back up
-both while quiescent. The proof has no automatic retention policy.
+under the same access restrictions. For interactive reviews and TASKs retain
+the private Pi session directories under `state/sessions` by root review or
+TASK thread ID. A database backup alone can reproduce the evidence but
+cannot resume the conversation. Back up both while quiescent. The proof
+has no automatic retention policy.
 
 A five-minute job deadline is independent of client timeouts. On cancellation the
 supervisor requests abort, allows five seconds for shutdown, then terminates any
@@ -268,8 +260,10 @@ client can reconnect to answer. No other prompt or control is accepted.
 
 ## Stop or replace the service
 
-Check for held jobs before changing code. Stop the private route and service, then
-preserve the state. These commands address only this installation and port.
+Apply the [turnover checks](operator-turnover.md) first. Only after
+authorization and quiescence, stop the private route and service, then
+preserve the paired state. These macOS commands address only this
+installation and port. Confirm no service or worker remains.
 
 ```sh
 tailscale serve --https=42631 off
