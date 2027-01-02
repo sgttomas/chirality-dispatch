@@ -2,6 +2,8 @@ import type { Measurement } from '../inference/measurements.ts';
 import type { ResolvedBrief } from '../brief/index.ts';
 import type { EffectRequest } from './effects.ts';
 
+export { measurement } from '../inference/measurements.ts';
+
 export type Identity = { launch: string; job: string; thread: string; turn: number };
 export type TaskDirection = Identity & {
   instruction_id: string;

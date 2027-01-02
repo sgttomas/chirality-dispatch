@@ -8,6 +8,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { connect } from '../scripts/client.ts';
+import { Dispatch } from '../src/dispatch.ts';
+import { hash, listener } from '../src/http.ts';
+import { Ledger } from '../src/ledger.ts';
+import { scopeOf, type Client } from '../src/service/identity.ts';
+import { taskUsage } from '../src/threads/usage.ts';
 import { receipts } from '../src/activity.ts';
 import type { TaskEvent, TaskLaunch } from '../src/pi/protocol.ts';
 import { drain } from '../src/supervision/drain.ts';
@@ -115,28 +121,44 @@ for (const lost of [true, false]) {
       const usage = lost ? (tool ? hit : zero) : partial;
       res.end(frame(id, {}, tool ? 'tool_calls' : 'stop', usage) + done);
     });
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+      rmSync(home, { recursive: true, force: true });
+    });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
     assert.ok(address && typeof address === 'object');
+    const ledger = new Ledger(':memory:');
+    t.after(() => ledger.close());
+    const token = randomUUID();
+    const pair = { model, effort: 'low' } as const;
+    const policy = {
+      workspace,
+      tools: ['read' as const],
+      duties: 'Read.',
+      rules: 'No writes.',
+      defaults: pair,
+      permitted: [pair],
+      supported: [pair],
+    };
+    const identity: Client = {
+      client: 'caller',
+      project: 'retry',
+      sha256: hash(token),
+      task: { version: 1, ...policy },
+    };
+    const scope = scopeOf(identity);
+    const job = ledger.submitTask(scope, randomUUID(), { brief: 'Read A.txt and answer.' }, policy).view
+      .job_id!;
+    assert.ok(ledger.start(job));
     const task: TaskLaunch = {
+      ...ledger.taskBinding(scope, job)!,
       baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
       model,
       apiKey: 'test',
-      launch: randomUUID(),
-      thread: randomUUID(),
-      job: randomUUID(),
-      turn: 1,
       sessionDir: join(home, 'session'),
-      brief: {
-        model,
-        workspace,
-        tools: ['read'],
-        effort: 'low',
-        duties: 'Read.',
-        rules: 'No writes.',
-        input: { brief: 'Read A.txt and answer.' },
-      },
     };
     const child = fork(new URL('./request-retry-control.ts', import.meta.url), [], {
       cwd: home,
@@ -149,9 +171,6 @@ for (const lost of [true, false]) {
     const exit = once(child, 'close');
     t.after(() => {
       if (child.exitCode === null && child.signalCode === null) process.kill(-pid, 'SIGKILL');
-      server.closeAllConnections();
-      server.close();
-      rmSync(home, { recursive: true, force: true });
     });
     const checked = once(child, 'message');
     child.send(task);
@@ -178,6 +197,10 @@ for (const lost of [true, false]) {
       ['toolUse', lost ? 'stop' : 'error'],
     );
 
+    for (const event of events) assert.ok(ledger.appendTask(scope, event));
+    const detail = taskUsage(ledger, scope, job);
+    assert.ok(detail.status === 'ok');
+    assert.equal(detail.attempts.length, attempts.length);
     const rows = events.filter((e) => e.kind === 'measurement');
     assert.equal(rows.length, attempts.length * 2);
     let previous = 0;
@@ -209,6 +232,21 @@ for (const lost of [true, false]) {
       assert.equal(requestId, i === 0 && lost ? undefined : wire.id);
       assert.equal(status, i === 0 ? (lost ? null : 503) : 200);
       const counts = [total_input, cached_input, fresh_input, output];
+      assert.deepEqual(detail.attempts[i], {
+        sequence: request.sequence,
+        result_sequence: result.sequence,
+        invocation: i === 2 ? 2 : 1,
+        attempt: i + 1,
+        request_id: requestId ?? null,
+        started_ms,
+        http_status: status,
+        total_input,
+        cached_input,
+        fresh_input,
+        output,
+        first_token_ms,
+        gap: gap ?? null,
+      });
       if (i === 0 || (!lost && i === 2)) {
         assert.equal(gap, i === 2 ? 'interrupted' : lost ? 'missing_headers' : 'http_error');
         assert.deepEqual(counts, [null, null, null, null]);
@@ -234,6 +272,25 @@ for (const lost of [true, false]) {
       assert.equal(attributed(task, events, ids), false);
     }
     const evidence = { ids, retriesDisabled: false, cancelled: false, witnessed: new Set<string>() };
+    assert.equal((await drain(task, pid, evidence, 0)).clean, false);
+    // The read-only route must return the very same attempt inventory even
+    // while the provider is still busy. No second worker is configured here.
+    const transport = listener(new Dispatch(ledger, async () => assert.fail()), [identity]);
+    transport.listen(0, '127.0.0.1');
+    await once(transport, 'listening');
+    t.after(() => {
+      transport.closeAllConnections();
+      transport.close();
+    });
+    const bound = transport.address();
+    assert.ok(bound && typeof bound === 'object');
+    const reader = await connect('http://127.0.0.1:' + bound.port + '/task/v1/mcp', token);
+    try {
+      assert.deepEqual(await reader.call('task_usage', { job_id: job }), detail);
+    } finally {
+      await reader.close();
+    }
+    assert.equal(attempts.length, 3);
     assert.equal((await drain(task, pid, evidence, 0)).clean, false);
     active = 0;
     assert.equal((await drain(task, pid, evidence, 1000)).proof, 'idle');

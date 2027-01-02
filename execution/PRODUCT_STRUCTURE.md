@@ -20,8 +20,8 @@ paths with the [proof](../README.md#design) and the
 The [read-only TASK path](../docs/first-return.md) and the proof use
 one listener, one journal, one scheduler and one process supervisor.
 The TASK path covers assignment, answer, recovery, scoped thread reads,
-direction of an active turn, revisioned reads and examination of
-same-thread corrections.
+direction of an active turn, revisioned reads, examination of
+same-thread corrections and [per-turn usage](../docs/first-return.md#inspect-usage-for-one-turn).
 The operation exchange uses a synthetic writer only in disposable tests.
 Later responsibilities in the table remain targets. See each contribution's
 `code_paths` and `checks` for the implementation and examination points.
@@ -223,6 +223,13 @@ extend MOD-06's existing event vocabulary with `measurement`. The
 attempt within a launch from the Pi invocation that can span retries.
 MOD-09 can reject conflicting attribution. Usage supplies no proof of
 release. The existing receipt format and caller operations are unchanged.
+
+The [usage view](PKG-05/DEL-05-03/deliverable.yaml) uses MOD-06 for a
+scoped snapshot of the admission ticket and the turn's retained observations.
+MOD-08 exposes the same measurement decoder used at the Pi boundary.
+MOD-13 forwards the read-only `task_usage` operation. The reader keeps the
+service queue interval separate from the worker's first-token interval.
+Routine status, the proof route and the stored event format stay unchanged.
 
 ### Contended Modules
 

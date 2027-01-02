@@ -37,6 +37,7 @@ const taskTools = [
   'start_task',
   'task_result',
   'task_status',
+  'task_usage',
   'wait_task',
 ];
 
@@ -172,6 +173,7 @@ test(
       assert.equal((await shared.raw('wait_task', invalid)).isError, true);
     const taskCalls = (id: Record<string, unknown>) => ({
       task_status: id,
+      task_usage: id,
       wait_task: id,
       task_result: id,
       examine_task: id,
@@ -239,6 +241,7 @@ test(
       start_task: { ...start, project: 'other', client: 'other' },
       follow_up_task: { ...taskCalls(taskId).follow_up_task, scope: 'foreign' },
       task_status: { ...taskId, scope: 'foreign' },
+      task_usage: { ...taskId, scope: 'foreign' },
       wait_task: { ...taskId, scope: 'foreign' },
       examine_task: { ...taskId, scope: 'foreign' },
       direct_task: {
@@ -274,6 +277,7 @@ test(
     );
     await assert.rejects(proof.raw('start_task', start), /not found/);
     await assert.rejects(proof.raw('examine_task', taskId), /not found/);
+    await assert.rejects(proof.raw('task_usage', taskId), /not found/);
     await assert.rejects(proof.raw('find_tasks', {}), /not found/);
     await assert.rejects(proof.raw('direct_task', taskCalls(taskId).direct_task), /not found/);
     await assert.rejects(proof.raw('follow_up_task', follow), /not found/);
@@ -705,4 +709,73 @@ test('migration binds explicit worker answers only to matching returns and ident
     }
   }
   db.close();
+});
+
+test('usage during an open request is pending and read-only across reconnect', async (t) => {
+  const sent = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const { open, snapshot, launches } = await fixture(t, async (task, signal, record) => {
+    const { thread, launch, turn, job } = task;
+    const identity = { thread, launch, turn, job, origin: 'provider' };
+    const fields = { model: pair.model, invocation: 1, attempt: 1 };
+    record('event', { ...identity, sequence: 1, kind: 'attempt', data: { phase: 'start', attempt: 1 } });
+    record('event', {
+      ...identity,
+      sequence: 2,
+      kind: 'measurement',
+      data: { ...fields, phase: 'request', started_ms: 500 },
+    });
+    sent.resolve();
+    await Promise.race([finish.promise, once(signal, 'abort')]);
+    record('event', {
+      ...identity,
+      sequence: 3,
+      kind: 'measurement',
+      data: {
+        ...fields,
+        phase: 'result',
+        status: 200,
+        requestId: randomUUID(),
+        total_input: 22,
+        cached_input: 0,
+        fresh_input: 22,
+        output: 3,
+        first_token_ms: 10,
+      },
+    });
+    record('event', {
+      ...identity,
+      origin: 'worker',
+      sequence: 4,
+      kind: 'message',
+      data: { role: 'assistant', text: 'Done', stop: 'stop', hasToolCall: false },
+    });
+    return { clean: true, answer: 'Done', stop: 'stop' };
+  });
+  const caller = await open(0);
+  const { job_id } = await caller.call('start_task', {
+    client_request_id: randomUUID(),
+    brief: 'Read.',
+  });
+  assert.ok(typeof job_id === 'string');
+  await sent.promise;
+  const before = snapshot(job_id);
+  const live = await caller.call('task_usage', { job_id });
+  assert.partialDeepStrictEqual(live, {
+    job_status: 'running',
+    partial: true,
+    attempts: [{ pending: true, gap: null, started_ms: 500, first_token_ms: null, output: null }],
+  });
+  assert.deepEqual(live.gaps, []);
+  await caller.close();
+  const again = await open(0);
+  assert.deepEqual(await again.call('task_usage', { job_id }), live);
+  assert.deepEqual(snapshot(job_id), before);
+  finish.resolve();
+  assert.equal((await again.call('wait_task', { job_id })).status, 'completed');
+  assert.partialDeepStrictEqual(await again.call('task_usage', { job_id }), {
+    partial: false,
+    attempts: [{ gap: null, first_token_ms: 10, output: 3 }],
+  });
+  assert.deepEqual(launches, [job_id]);
 });

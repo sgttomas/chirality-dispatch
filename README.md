@@ -114,7 +114,7 @@ See [operations](docs/operations.md) for the live checks.
 ### Compare synthetic request observations
 
 ```sh
-node --test --test-concurrency=1 test/usage.test.ts test/request-*.test.ts test/supervision.test.ts
+node --test --test-concurrency=1 test/usage*.test.ts test/task-usage.test.ts test/request-*.test.ts test/supervision.test.ts test/compaction.test.ts
 ```
 
 For each TASK launch, the [Pi extension](src/pi/extension.ts) observes
@@ -134,8 +134,10 @@ with independent loopback requests. They exercise retries only in a
 disposable profile rejected by normal startup verification. The worker
 still requires independent exit and drainage evidence.
 
-This is the internal measurement path. Dedicated caller reporting
-remains separate. Live field coverage, timing and rendered-token evidence
+Use [`task_usage`](docs/first-return.md#inspect-usage-for-one-turn) with the
+job ID to read one turn through project HTTPS or stdio. The view keeps
+attempts in journal order and shows compaction and queue delay separately.
+Live field coverage, timing and rendered-token evidence
 remain open under [Q5](execution/_Decomposition/Decomposition.md#open-issues).
 
 ## Check the setup

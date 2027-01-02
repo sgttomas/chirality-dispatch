@@ -16,6 +16,7 @@ import {
   directRequest,
   directDescription,
   examineDescription,
+  usageDescription,
 } from '../../src/service/protocol.ts';
 import { connection, type Attempt } from './pending.ts';
 
@@ -283,6 +284,7 @@ server.registerTool(
 for (const [name, description] of [
   ['examine_task', examineDescription],
   ['task_status', 'Read a small status and the selected worker settings.'],
+  ['task_usage', usageDescription],
   ['cancel_task', 'Request withdrawal. Use wait_task to observe cleanup or a request for local review.'],
 ] as const) {
   server.registerTool(

@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Dispatch } from '../src/dispatch.ts';
 import { Ledger } from '../src/ledger.ts';
 import { sessionInspector } from '../src/threads/read.ts';
+import { taskUsage } from '../src/threads/usage.ts';
 import { taskExecutor, type TaskEvent } from '../src/worker.ts';
 
 type Message = { role: string; content: string | { text: string }[] };
@@ -180,6 +181,27 @@ for (const [conflict, cached, preceding] of [
     assert.doesNotMatch(JSON.stringify(history), /fixture-secret|raw-frame-marker|prompt_tokens/);
     const measurements = history.filter((e) => e.kind === 'measurement');
     assert.equal(measurements.length, requests.length * 2);
+    const displayed = jobs.flatMap((job, i) => {
+      assert.deepEqual(taskUsage(ledger, 'other', job), { status: 'not_found' });
+      const detail = taskUsage(ledger, scope, job);
+      assert.equal(detail.status, 'ok');
+      assert.partialDeepStrictEqual(detail, {
+        job_id: job,
+        thread_id: first.thread_id,
+        turn: i + 1,
+        launch: ledger.taskBinding(scope, job)!.launch,
+        model: pair.model,
+        job_status: 'completed',
+        history: 'present',
+        units: { counts: 'tokens', time: 'milliseconds' },
+        partial: i === 1,
+      });
+      assert.ok(detail.queue_ms !== null && detail.queue_ms >= 0);
+      assert.deepEqual(detail.gaps, []);
+      assert.deepEqual(detail.compaction, []);
+      assert.equal(detail.attempts.length, i === 0 ? 2 : 3);
+      return detail.attempts;
+    });
     const expected = [
       [200, 150, 50, 17, undefined],
       [260, 0, 260, 3, undefined],
@@ -210,7 +232,29 @@ for (const [conflict, cached, preceding] of [
       } else {
         assert.equal(finish.first_token_ms, null);
       }
+      const [total_input, cached_input, fresh_input, output, gap] = expected[i]!;
+      assert.deepEqual(displayed[i], {
+        sequence: measurements[i * 2]!.sequence,
+        result_sequence: measurements[i * 2 + 1]!.sequence,
+        invocation: attempt,
+        attempt,
+        request_id: requestId ?? null,
+        http_status: 200,
+        started_ms: start.started_ms,
+        total_input,
+        cached_input,
+        fresh_input,
+        output,
+        first_token_ms: finish.first_token_ms,
+        gap: gap ?? null,
+      });
     }
+    assert.deepEqual(
+      jobs.flatMap((job) => ledger.taskHistory(scope, job)),
+      history,
+    );
+    assert.equal(requests.length, 5);
+    assert.deepEqual(probes, [5]);
     const last = requests.at(-1)!.prompt;
     assert.deepEqual(
       last.tools.map((tool) => tool.function.name),
