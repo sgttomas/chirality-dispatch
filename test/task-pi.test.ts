@@ -25,6 +25,7 @@ import { Ledger } from '../src/ledger.ts';
 import { directionChannel } from '../src/pi/directions.ts';
 import { execute } from '../src/pi/execute.ts';
 import { readSource } from '../src/pi/extension.ts';
+import { readMaterial } from '../src/pi/materials.ts';
 import type { TaskLaunch, TaskEvent, TaskOutcome, TaskMessage } from '../src/pi/protocol.ts';
 import { digest, inspectSession, latestLaunch, resumeIssue } from '../src/pi/session.ts';
 import { prepare, verify } from '../src/pi/startup.ts';
@@ -484,6 +485,119 @@ function successor(launch: TaskLaunch, snapshot: string, brief: string): TaskLau
     resume: { predecessor: launch.job, snapshot },
   };
 }
+
+test('a material read requires a declared path and an exact UTF-8 revision line', async (t) => {
+  const { workspace } = await fixture(t, () => assert.fail('No inference needed'));
+  const requested = { path: 'A.txt', revision: '1' };
+  const file = join(workspace, requested.path);
+  const get = (path: string) => readMaterial(workspace, path, [requested]);
+  for (const path of ['AGENTS.md', './A.txt', '../A.txt', file]) {
+    const result = await get(path);
+    assert.deepEqual(result.details, { reason: 'undeclared_material' });
+    assert.equal(result.isError, true);
+  }
+  for (const body of [
+    '',
+    'Revision: 10\nPRIVATE',
+    'Revision: 1 \nPRIVATE',
+    'Revision: 1\rPRIVATE',
+    '\ufeffRevision: 1\nPRIVATE',
+  ]) {
+    writeFileSync(file, body);
+    const result = await get(requested.path);
+    assert.deepEqual(result.details, { ...requested, reason: 'wrong_revision' });
+    assert.equal(result.isError, true);
+    assert.ok(!JSON.stringify(result).includes('PRIVATE'));
+  }
+  writeFileSync(file, Buffer.concat([Buffer.from('Revision: 1\n'), Buffer.of(0xff)]));
+  assert.deepEqual((await get(requested.path)).details, { ...requested, reason: 'file_unavailable' });
+  rmSync(file);
+  assert.deepEqual((await get(requested.path)).details, { ...requested, reason: 'missing_file' });
+  symlinkSync('AGENTS.md', file);
+  const blocked = await get(requested.path);
+  assert.deepEqual(blocked.details, { ...requested, reason: 'file_unavailable' });
+  assert.ok(!JSON.stringify(blocked).includes('forbidden-project'));
+});
+
+test('a substituted material declaration stops Pi before the first request', async (t) => {
+  const { setup, captures } = await fixture(t, () => assert.fail('Unexpected prompt'));
+  const { home, launch } = setup();
+  launch.brief.input = { brief: 'Check A.', materials: [{ path: 'A.txt', revision: '1' }] };
+  const client = prepare(launch, home);
+  const file = join(home, 'agent', 'materials.json');
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  writeFileSync(file, JSON.stringify([{ path: 'B.txt', revision: '1' }]));
+  await client.start();
+  try {
+    await assert.rejects(verify(client, launch), { message: 'materials_changed' });
+    assert.equal(captures.length, 0);
+  } finally {
+    await client.stop();
+  }
+});
+
+test('stock Pi enforces the current material list on inherited and replacement reads', async (t) => {
+  const a = { path: 'A.txt', revision: '1' };
+  const b = { path: 'B.txt', revision: '2' };
+  const first = 'Revision: 1\r\nEarlier text 🧭  \r\n';
+  const second = 'Revision: 2\nRevised text.\n';
+  const { setup, workspace, captures } = await fixture(t, (res, n) => {
+    if (n === 1 || n === 3 || n === 5) {
+      const paths = n === 1 ? [a.path] : [a.path, b.path];
+      const tool_calls = paths.map((path, index) => ({
+        ...read,
+        index,
+        id: 'read_' + n + '_' + index,
+        function: { name: 'read', arguments: JSON.stringify({ path }) },
+      }));
+      stream(res, [{ role: 'assistant', tool_calls }], 'tool_calls');
+    } else stream(res, [{ role: 'assistant', content: 'Checked.' }], 'stop');
+  });
+  writeFileSync(join(workspace, a.path), first);
+  writeFileSync(join(workspace, b.path), second);
+  const { launch, home } = setup();
+  launch.brief.input = { brief: 'Check the given revision.', materials: [a] };
+  const one = await run(home, launch);
+  assert.ok(one.outcome.snapshot);
+  // Concurrent reads can finish in the opposite order to their calls.
+  const reads = (events: TaskEvent[]) =>
+    new Map(events.filter((e) => e.kind === 'tool_result').map((e) => [e.data.operation, e.data]));
+  const ok = (details: typeof a, text: string) => ({ content: [{ type: 'text', text }], details });
+  assert.deepEqual(reads(one.events).get('read_1_0')?.result, ok(a, first));
+  const two = successor(launch, one.outcome.snapshot, 'Check again.');
+  two.brief.inheritedMaterials = [a];
+  writeFileSync(join(workspace, a.path), 'Revision: 2\nPRIVATE-REPLACEMENT');
+  const inherited = await run(setup().home, two);
+  const gaps = reads(inherited.events);
+  assert.equal(gaps.size, 2);
+  for (const [id, details] of [
+    ['read_3_0', { ...a, reason: 'wrong_revision' }],
+    ['read_3_1', { reason: 'undeclared_material' }],
+  ] as const) {
+    assert.equal(gaps.get(id)?.isError, true);
+    assert.deepEqual(gaps.get(id)?.result, {
+      isError: true,
+      details,
+      content: [{ type: 'text', text: JSON.stringify(details) }],
+    });
+  }
+  assert.doesNotMatch(JSON.stringify(captures), /PRIVATE-REPLACEMENT|Revised text/);
+  assert.equal(inherited.outcome.snapshot, undefined);
+  assert.equal(inherited.outcome.refusal, 'materials_incomplete');
+  // The incomplete attempt left the original session intact. Probe the
+  // explicit replacement list independently against that same snapshot.
+  const alternate = successor(launch, one.outcome.snapshot, 'Use the new revision.');
+  alternate.brief.input.materials = [b];
+  const replacement = await run(setup().home, alternate);
+  const results = reads(replacement.events);
+  assert.equal(results.size, 2);
+  assert.equal(results.get('read_5_0')?.isError, true);
+  assert.equal(results.get('read_5_1')?.isError, false);
+  assert.deepEqual(results.get('read_5_1')?.result, ok(b, second));
+  assert.equal(captures.length, 6);
+  for (const body of captures) assert.deepEqual(body.tools, captures[0].tools);
+  assert.doesNotMatch(JSON.stringify(captures), /PRIVATE-REPLACEMENT/);
+});
 
 test('stock Pi appends to the bound session and rechecks the actual previous turn', async (t) => {
   const { setup, captures, workspace } = await fixture(t, (res, n) => {

@@ -30,6 +30,7 @@ const taskRoute = '/task/v1/mcp';
 const taskTools = [
   'cancel_task',
   'direct_task',
+  'examine_task',
   'find_tasks',
   'follow_up_task',
   'read_thread',
@@ -161,6 +162,7 @@ test(
     const taskCalls = (id: Record<string, unknown>) => ({
       task_status: id,
       task_result: id,
+      examine_task: id,
       cancel_task: id,
       direct_task: { ...id, expected_turn: 1, instruction_id: randomUUID(), action: 'stop' },
       follow_up_task: {
@@ -225,6 +227,7 @@ test(
       start_task: { ...start, project: 'other', client: 'other' },
       follow_up_task: { ...taskCalls(taskId).follow_up_task, scope: 'foreign' },
       task_status: { ...taskId, scope: 'foreign' },
+      examine_task: { ...taskId, scope: 'foreign' },
       direct_task: {
         ...taskId,
         expected_turn: 1,
@@ -257,6 +260,7 @@ test(
       /not found/,
     );
     await assert.rejects(proof.raw('start_task', start), /not found/);
+    await assert.rejects(proof.raw('examine_task', taskId), /not found/);
     await assert.rejects(proof.raw('find_tasks', {}), /not found/);
     await assert.rejects(proof.raw('direct_task', taskCalls(taskId).direct_task), /not found/);
     await assert.rejects(proof.raw('follow_up_task', follow), /not found/);

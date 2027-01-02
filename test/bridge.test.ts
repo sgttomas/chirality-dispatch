@@ -91,10 +91,14 @@ test('follow-ups have separate durable attempts and keep older assignment files 
   const original = reopen().begin({ brief: entry.brief });
   const one = reopen().begin(entry);
   const two = reopen().begin(entry);
+  const materials = [{ path: 'A.txt', revision: '02' }];
+  const material = reopen().begin({ brief: entry.brief, materials });
+  const correction = reopen().begin({ ...entry, materials });
+  assert.equal(readdirSync(path).filter((name) => name.endsWith('.followup')).length, 2);
   assert.notEqual(one.client_request_id, two.client_request_id);
-  for (const request of [original, one, two])
+  for (const request of [original, one, two, material, correction])
     assert.deepEqual(reopen().attempts(request.attempt_id), [request]);
-  assert.equal(reopen().attempts().length, 3);
+  assert.equal(reopen().attempts().length, 5);
   const legacy = readdirSync(path).filter((name) => name.endsWith('.attempt'));
   assert.equal(legacy.length, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(path, legacy[0]!), 'utf8')), original);
@@ -326,6 +330,7 @@ test(
     assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), [
       'cancel_task',
       'direct_task',
+      'examine_task',
       'find_tasks',
       'follow_up_task',
       'read_thread',

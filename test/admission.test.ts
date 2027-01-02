@@ -1,3 +1,4 @@
+import { exitedLaunch } from './release-fixture.ts';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -76,10 +77,11 @@ test('round robin across projects, priority and FIFO ageing within each project'
   assert.equal(run(), oldest);
   l.close();
 });
-test('restart with uncertain work preserves only eligible unsent jobs', () => {
+test('restart with uncertain work preserves only eligible unsent jobs', async () => {
   const l = new Ledger(':memory:', { workers: 2, queue: 10 });
   const interrupted = l.submit('a', packet()).view.job_id!;
   l.start(interrupted);
+  const checks = await exitedLaunch(l, interrupted);
   l.throttle(0);
   const waiting = l.submit('a', packet('normal')).view.job_id!;
   const revoked = l.submit('revoked', packet('normal')).view.job_id!;
@@ -89,7 +91,7 @@ test('restart with uncertain work preserves only eligible unsent jobs', () => {
   assert.equal(l.read('revoked', revoked).status, 'cancelled');
   assert.equal(l.claim()?.id, waiting);
   assert.equal(l.submit('b', packet()).view.status, 'busy');
-  assert.ok(l.reconcile(interrupted));
+  assert.ok(await l.reconcile(interrupted, checks));
   assert.ok(l.submit('b', packet()).created);
   l.close();
 });
@@ -210,7 +212,7 @@ test('expired queued jobs never launch after a long suspension', async () => {
   await d.stop();
   l.close();
 });
-test('a lost receipt holds only its own capacity, even after restart', () => {
+test('a lost receipt holds only its own capacity, even after restart', async () => {
   const l = new Ledger(':memory:', { workers: 2, queue: 4 });
   const review = l.submit('a', { ...packet(), mode: 'review' }).view.job_id!;
   l.start(review);
@@ -219,6 +221,7 @@ test('a lost receipt holds only its own capacity, even after restart', () => {
   l.finish(review, pass);
   const marker = l.follow('a', review, 'lost-marker', 'simulate_lost_receipt').view.job_id!;
   l.start(marker);
+  const checks = await exitedLaunch(l, marker);
   l.beginEffect(marker);
   l.resolveEffect(marker);
   l.finish(marker, { clean: true });
@@ -226,7 +229,7 @@ test('a lost receipt holds only its own capacity, even after restart', () => {
   assert.equal(l.read('a', marker).effect, 'unknown');
   assert.ok(l.submit('b', packet()).created);
   assert.equal(l.submit('c', packet()).view.status, 'busy');
-  assert.ok(l.reconcile(marker));
+  assert.ok(await l.reconcile(marker, checks));
   assert.equal(l.read('a', marker).effect, 'applied');
   assert.ok(l.submit('c', packet()).created);
   l.close();

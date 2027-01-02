@@ -1,3 +1,4 @@
+import { exitedLaunch } from './release-fixture.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -130,9 +131,10 @@ test('a grant requires one open, attributed invocation and request, committed to
 });
 
 for (const crash of [false, true])
-  test('an unanswered grant holds capacity through ' + (crash ? 'service loss' : 'clean exit'), (t) => {
+  test('an unanswered grant holds a slot on ' + (crash ? 'service loss' : 'clean exit'), async (t) => {
     const { ledger, db, other, job, key, call, append, request, reopen } = fixture(t);
     assert.ok(ledger.start(job));
+    const checks = await exitedLaunch(ledger, job, scope);
     const second = { ...call, operation: 'second' };
     const third = { ...call, operation: 'third' };
     for (const operation of [call, second, third]) {
@@ -156,7 +158,7 @@ for (const crash of [false, true])
       ['applied', 'unknown', 'unknown'],
     );
     assert.equal(restarted.receiveEffect(scope, second, 'applied'), false);
-    assert.equal(restarted.reconcile(job), false);
+    assert.equal(await restarted.reconcile(job, checks), false);
     assert.equal(other.submit('competitor', proof).view.status, 'busy');
     assert.deepEqual(restarted.submitTask(scope, key, input, policy), { view, created: false });
     assert.equal(restarted.grantEffect(scope, second), false);
@@ -164,12 +166,12 @@ for (const crash of [false, true])
     assert.equal(restarted.reconcileEffect(scope, second, 'applied', '  '), false);
     assert.equal(restarted.reconcileEffect(scope, call, 'failed', 'conflict'), false);
     assert.ok(restarted.reconcileEffect(scope, second, 'applied', 'private writer record'));
-    assert.equal(other.reconcile(job), false);
+    assert.equal(await other.reconcile(job, checks), false);
     assert.equal(other.reconcileEffect(scope, second, 'failed', 'conflict'), false);
     assert.ok(other.reconcileEffect(scope, third, 'failed', 'writer refused'));
     assert.equal(other.submit('competitor', proof).view.status, 'busy');
-    assert.ok(restarted.reconcile(job));
-    assert.equal(other.reconcile(job), false);
+    assert.ok(await restarted.reconcile(job, checks));
+    assert.equal(await other.reconcile(job, checks), false);
     const after = other.readTask(scope, job);
     assert.equal(after.status, 'unknown');
     assert.deepEqual(

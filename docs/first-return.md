@@ -120,10 +120,11 @@ assess the handoff without manual identifiers.
 | `read_thread` | Use a returned `thread_id` to read ordered events, optionally selecting a `kind` or a single `sequence`. |
 | `task_status` | Supply the returned `job_id` for compact status, effective settings and any reason. |
 | `task_result` | Supply `job_id` for the full worker answer, `complete` and `stop`. For a constrained caller request `offset: 0`, then each returned `next` until null. Positions are UTF-16 units within that immutable answer. |
+| `examine_task` | Supply `job_id` to trace the worker’s claims to recorded material reads, quotation checks and gaps. |
 | `direct_task` | Answer, steer or stop the active turn. Check `task_status` for the current `turn`, open question and instruction dispositions. |
 | `cancel_task` | Supply `job_id`. A queued withdrawal starts no worker. During cleanup check status until resolution or `unknown`. |
 
-The service offers eight TASK operations. The bridge adds `recover_task`
+The service offers nine TASK operations. The bridge adds `recover_task`
 and supplies the service's `client_request_id` UUID from local durable
 state before sending a new request. A busy or refused submission creates
 no job. A timeout can leave the job running. Retry the same attempt.
@@ -233,6 +234,115 @@ A page can be shorter to accommodate large entries.
   Only explicit expiry evidence gives `expired`, exercised here with an
   injected fixture. None of these observations authorizes continuation.
   Reads launch no worker and add nothing to the prompt.
+
+## Use revisioned materials
+
+A caller can ask for a local comparison without copying the collection
+into the conversation. For this synthetic exercise, put the exact
+revision on the first line of each UTF-8 text file, for example
+`Revision: 02`. Use a line feed or CRLF. The header counts as line 1.
+Revision labels are strings. The label `02` differs from `2`. The original
+plain assignment example above does not require this convention.
+
+> Compare the notice periods in A.txt revision 1 and B.txt revision 02.
+> Check both quotations and tell me what still needs a decision.
+
+The caller can translate this into the following `start_task` arguments.
+The method here is an invented example. Resolve any supplied method
+against the project or caller's trusted source, confirm that its declared
+roles include TASK, check its version and supply its instructions and
+applicable resources. Never mark an ineligible method as eligible.
+Dispatch validates the declaration. It has no independent method registry.
+
+```json
+{
+  "brief": "Compare the notice periods and identify any assumptions.",
+  "materials": [
+    {"path": "A.txt", "revision": "1"},
+    {"path": "B.txt", "revision": "02"}
+  ],
+  "requiredTools": ["read"],
+  "method": {
+    "name": "Notice comparison",
+    "version": "2.1",
+    "taskEligible": true,
+    "instructions": "Compare each notice period separately with the supplied minimum.",
+    "resources": ["Minimum: 5 business days"]
+  },
+  "output": "Return a JSON object with findings, checks and gaps. Give each finding a claim and citations with path, revision, line and exact quote.",
+  "checks": ["Confirm whether the same submission is intended."],
+  "limits": ["Read only the named passages. Make no edits."],
+  "integrator": "Caller"
+}
+```
+
+- `materials` names one revision per relative workspace path. For two
+  revisions in the same turn, give each its own file. When a list is
+  supplied the worker can read only those paths. `sources` remains a
+  free-text reference list. It does not enforce a revision.
+- The project enables `read` and, when questions are wanted, `ask`.
+  `requiredTools` declares dependencies and grants no permissions.
+  A wrong revision withholds the file contents. The worker should finish
+  independent checks, identify the missing input and use `ask` when
+  available. Relay the question and answer it with `direct_task`.
+- A reply can clarify a gap. It cannot prove the worker read a file.
+  Unread required materials, unresolved read failures or missing tools
+  leave a normal return incomplete with `materials_incomplete`. Read the
+  partial answer and the retained checks. No new turn starts automatically.
+- For a correction, send the new list explicitly to replace the previous
+  list. Omission keeps the previous read restrictions and permits use of
+  saved evidence without a new read. The updated bridge stores material
+  attempts separately so older clients can still recover their original
+  assignments.
+
+## Examine a correction
+
+Use `examine_task` with the original `job_id` and then the correction's
+`job_id`. Each view belongs to one turn. The `predecessor` identifies the
+previous contribution. Use `task_result` for the full wording. Plain answers
+remain readable. For automatic quotation checks ask for a JSON answer of
+this form, with all three arrays present.
+
+```json
+{
+  "findings": [{
+    "claim": "The amendment moves the deadline if the submission is the same.",
+    "citations": [
+      {"path": "A.txt", "revision": "1", "turn": 1, "line": 2, "quote": "before release"},
+      {"path": "A.txt", "revision": "2", "line": 2, "quote": "after release"}
+    ]
+  }],
+  "checks": ["Compared the timing words."],
+  "gaps": ["Confirm the identity of the submission."]
+}
+```
+
+1. Compare the worker's claims, reported checks and open gaps in
+   `worker` with `checks.quotations`. The latter compares literal text
+   with the named line in the recorded read. A citation defaults to its
+   answer's turn. Supply `turn` for an earlier read and `operation` to
+   distinguish multiple reads of the same path. Ambiguous or absent
+   evidence cannot establish a match.
+2. Follow `source.call` and `source.result` as separate `sequence` values
+   in `read_thread` with the returned `thread_id`. Inspect the requested
+   path, actual revision and entire passage. A quotation that occurs on
+   the line can still omit a qualification. Neither the current file nor a
+   later revision replaces the earlier tool result.
+3. Inspect `files` for the union of the two turns' declared paths.
+   `changed` and `unchanged` compare the full recorded texts, including
+   revision headers. `initial` identifies an original observation.
+   `unchecked` means the two readings needed for comparison were
+   unavailable. These are observations of inputs, never claims of edits.
+4. Check `gaps`, `partial`, `checks.recorded` and `checks.missing`.
+   A requested check without an independent journal record remains
+   missing even if the worker reports it as done. Dispatch's quotation
+   checks cover only the quoted text. The person integrating the work
+   decides whether a conclusion follows and what to accept. Refer
+   uncertain operations to the [local operator](operations.md#inspect-and-reconcile-on-the-mac).
+
+```sh
+node --test --test-concurrency=1 test/materials.test.ts test/examine.test.ts
+```
 
 ## Continue a completed TASK
 

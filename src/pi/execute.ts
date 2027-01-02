@@ -1,6 +1,8 @@
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
 import { directionChannel } from './directions.ts';
+import { checkMaterials } from '../brief/materials.ts';
+import { workerPrompt } from './materials.ts';
 import { predecessor, snapshot } from './resume.ts';
 import { Incompatible } from './session.ts';
 import { prepare, verify } from './startup.ts';
@@ -88,7 +90,16 @@ export async function execute(
   bind?: BindDirections,
 ): Promise<TaskOutcome> {
   const { brief } = config;
-  const emit = sequenceEvents(config, receive);
+  const reads: TaskEvent[] = [];
+  const track = brief.input.materials || brief.input.requiredTools || brief.inheritedMaterials;
+  const emit = sequenceEvents(config, (event) => {
+    if (
+      track &&
+      (event.kind === 'tool_call' || event.kind === 'tool_result' || event.kind === 'operation')
+    )
+      reads.push(event);
+    receive(event);
+  });
   const result: TaskOutcome = {};
   let client: ReturnType<typeof prepare>;
   try {
@@ -163,19 +174,23 @@ export async function execute(
     await client.start();
     emit(await verify(client, config));
     if (!controls.verified() || signal.aborted) return { stop: 'aborted', failure: 'worker_error' };
-    const { model, effort, queue, ...assignment } = brief.input;
+    const { text, missingTools } = workerPrompt(brief);
+    for (const tool of missingTools)
+      emit({ origin: 'pi', kind: 'error', data: { reason: 'unavailable_tool', tool } });
     // The session can disappear even while reporting the verified launch.
     if (config.resume) predecessor(config);
     prompting = true;
-    if ((await client.prompt(JSON.stringify(assignment))) !== 'started')
-      throw Error('Prompt not started');
+    if ((await client.prompt(text)) !== 'started') throw Error('Prompt not started');
     controls.started();
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     await settled.promise;
     if (!signal.aborted && !result.failure && result.stop === 'stop') {
-      const saved = await snapshot(client, config, signal);
-      if (saved && !signal.aborted) result.snapshot = saved;
+      if (track && checkMaterials(brief, reads).gaps.length) result.refusal = 'materials_incomplete';
+      else {
+        const saved = await snapshot(client, config, signal);
+        if (saved && !signal.aborted) result.snapshot = saved;
+      }
     }
     if (result.stop !== 'stop' && result.stop !== 'length') result.failure ??= 'worker_error';
   } catch (error) {

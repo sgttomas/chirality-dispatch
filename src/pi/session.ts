@@ -12,6 +12,34 @@ export type SessionBinding = {
 };
 
 export function inspectSession(scope: string, binding: SessionBinding) {
+  return inspectStoredSession(scope, binding, false);
+}
+
+// The operator can distinguish an absent local copy from failed discovery.
+// Older proof sessions have no TASK workspace marker.
+export function inspectEvidenceSession(
+  scope: string,
+  binding: Omit<SessionBinding, 'workspace'> & { workspace?: string },
+) {
+  if (binding.scope !== scope) return 'uncertain';
+  if (binding.expired) return 'expired';
+  try {
+    const files = readdirSync(binding.sessionDir, { withFileTypes: true }).filter((file) =>
+      file.name.endsWith('.jsonl'),
+    );
+    if (!files.length) return 'missing';
+    if (files.length !== 1 || !files[0]!.isFile()) return 'uncertain';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'uncertain';
+  }
+  return inspectStoredSession(scope, binding, binding.workspace === undefined);
+}
+
+function inspectStoredSession(
+  scope: string,
+  binding: Omit<SessionBinding, 'workspace'> & { workspace?: string },
+  proof: boolean,
+) {
   if (binding.scope !== scope) return 'uncertain';
   if (binding.expired) return 'expired';
   try {
@@ -28,15 +56,17 @@ export function inspectSession(scope: string, binding: SessionBinding) {
       header?.type === 'session' &&
       header.id === thread &&
       realpathSync(header.cwd) === sessionDir &&
-      entries.some(
-        (entry) =>
-          entry.type === 'custom' &&
-          entry.customType === 'dispatch-session' &&
-          entry.data &&
-          typeof entry.data === 'object' &&
-          'workspace' in entry.data &&
-          entry.data.workspace === workspace,
-      ) &&
+      (proof
+        ? !entries.some((entry) => entry.type === 'custom' && entry.customType === 'dispatch-session')
+        : entries.some(
+            (entry) =>
+              entry.type === 'custom' &&
+              entry.customType === 'dispatch-session' &&
+              entry.data &&
+              typeof entry.data === 'object' &&
+              'workspace' in entry.data &&
+              entry.data.workspace === workspace,
+          )) &&
       entries.some((entry) => entry.type === 'message' && entry.message.role === 'user')
     )
       return 'present';

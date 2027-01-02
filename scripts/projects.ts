@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { EvidenceReader } from '../src/journal/evidence.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { config, database, localModel, stateDir } from '../src/config.ts';
 import { Ledger, type View } from '../src/ledger.ts';
@@ -18,10 +18,8 @@ import { watchCapacity } from '../src/pressure.ts';
 process.umask(0o077);
 const local = localModel(config().model);
 assert.equal(local.model, 'Qwen4-35B-A3B-oQ8e-mtp');
-const db = new DatabaseSync(database, { readOnly: true });
-assert.ok(
-  !db.prepare("SELECT id FROM jobs WHERE held=1 OR status='queued'").get() && (await idle(local)),
-);
+const db = new EvidenceReader(database);
+assert.ok(!db.live() && (await idle(local)));
 db.close();
 const dir = mkdtempSync(join(stateDir, 'projects-'));
 const path = join(dir, 'proof.sqlite');
@@ -89,15 +87,14 @@ try {
   const resumed = await until(a, child, 'completed');
   assert.deepEqual(resumed.findings, { missing_basis: 1, revision_conflicts: 2 });
   assert.equal(resumed.session_id, hold);
-  const log = new DatabaseSync(path, { readOnly: true });
+  const log = new EvidenceReader(path);
   const indices = log
-    .prepare('SELECT job FROM tickets WHERE admitted IS NOT NULL ORDER BY sequence')
-    .all()
-    .map((r) => batch.findIndex((v) => v.job_id === r.job))
+    .admissions()
+    .map((job) => batch.findIndex((v) => v.job_id === job))
     .filter((i) => i !== -1);
   assert.equal(indices.length, 5);
   assert.ok(indices.indexOf(4) < indices.indexOf(3));
-  assert.equal(log.prepare('SELECT COUNT(*) AS n FROM jobs WHERE held=1').get()?.n, 0);
+  assert.equal(log.snapshot().held, 0);
   log.close();
   console.log(
     JSON.stringify({

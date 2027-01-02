@@ -1,15 +1,36 @@
+import { lstatSync, readFileSync } from 'node:fs';
 import { config, localModel, database } from '../src/config.ts';
 import { Ledger } from '../src/ledger.ts';
-import { idle } from '../src/worker.ts';
-if (!process.argv[3] || process.argv[4] !== '--confirmed-exited')
-  throw Error(
-    'Provide state directory, job ID and --confirmed-exited after inspecting the worker group',
-  );
-if (!(await idle(localModel(config().model)))) throw Error('Cannot confirm oMLX idle');
-const ledger = new Ledger(database);
-try {
-  if (!ledger.reconcile(process.argv[3])) throw Error('Expected an unknown job holding a reservation');
-  console.log('Reservation released. Job outcome remains unknown.');
-} finally {
-  ledger.close();
+import { releaseChecks } from './operator/release.ts';
+
+async function main() {
+  const [, , state, job, command, ...extra] = process.argv;
+  if (
+    !state ||
+    !job ||
+    extra.length ||
+    (command !== '--confirmed-exited' && command !== '--resolve-effect')
+  )
+    throw Error('Expected state directory, job ID and --confirmed-exited or --resolve-effect');
+  const { model } = config();
+  if (!lstatSync(database).isFile()) throw Error('Expected an existing journal');
+  const report = command === '--resolve-effect' ? JSON.parse(readFileSync(0, 'utf8')) : undefined;
+  const ledger = new Ledger(database);
+  try {
+    if (command === '--resolve-effect') {
+      if (!ledger.resolveOperation(job, report)) throw Error('No matching unresolved operation');
+      console.log('Operation decision recorded. Reservation still held.');
+    } else {
+      if (!(await ledger.reconcile(job, releaseChecks(localModel(model)))))
+        throw Error('Cannot confirm safe release');
+      console.log('Reservation released. Job status unchanged.');
+    }
+  } finally {
+    ledger.close();
+  }
 }
+
+main().catch(() => {
+  console.error('Reconciliation refused. Check the local record and required evidence.');
+  process.exitCode = 1;
+});

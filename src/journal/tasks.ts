@@ -338,11 +338,15 @@ export class Tasks {
   history(scope: string, id: string): TaskEntry[] {
     const rows = this.db
       .prepare(
-        `SELECT e.entry FROM task_events e JOIN jobs j ON j.id=e.job
+        `SELECT e.sequence,e.entry FROM task_events e JOIN jobs j ON j.id=e.job
       JOIN task_jobs t ON t.job=j.id WHERE j.scope=? AND e.job=? ORDER BY e.sequence`,
       )
       .all(scope, id);
-    return rows.map((row) => JSON.parse(String(row.entry)));
+    return rows.map((row) => {
+      const event: TaskEntry = JSON.parse(String(row.entry));
+      if (event.sequence !== row.sequence) throw Error('Mismatched journal sequence');
+      return event;
+    });
   }
   result(scope: string, id: string): TaskResult | undefined {
     const row = this.db
@@ -447,6 +451,10 @@ export class Tasks {
     if (!resolution.ok)
       return { view: { status: 'refused', reason: resolution.reason }, created: false };
     const brief = resolution.value;
+    // A correction can rely on earlier evidence without asking for another
+    // read. Omitting new references must not widen the prior read boundary.
+    const inherited = parent?.brief.input.materials ?? parent?.brief.inheritedMaterials;
+    if (inherited && !input.materials) brief.inheritedMaterials = inherited;
     const change = parent && changedContext(parent.brief, brief);
     if (change) return { view: { status: 'refused', reason: change }, created: false };
     const resume = parent && {

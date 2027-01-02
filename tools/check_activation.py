@@ -31,11 +31,6 @@ OUTSIDE = {
                  "scripts/pair.ts scripts/projects.ts scripts/prove.ts scripts/stdio-proof.ts",
     "installation": "scripts/install-mac.sh",
 }
-Q7 = {
-    ("scripts/evidence.ts", "node:sqlite", "import"),
-    ("scripts/bench.ts", "node:sqlite", "import"),
-    ("scripts/projects.ts", "node:sqlite", "import"),
-}
 WARRANTS = {
     "actions/checkout": "Examine the submitted head without saving checkout credentials.",
     "actions/setup-node": "Use the Node 24 runtime for direct TypeScript execution.",
@@ -88,8 +83,6 @@ def boundaries(paths, roots, order, files, edges, dependencies):
         yield "No product sources"
     for source, target, kind in edges:
         owner = owned.get(source)
-        if (source, target, kind) in Q7:
-            continue
         if target == "node:sqlite":
             if owner not in {"MOD-06", "test", "tools"}:
                 yield f"{source} imports SQLite outside the journal"
@@ -178,9 +171,8 @@ def check(paths):
         errors.append("Check installer and service entry paths together")
     if errors:
         raise SystemExit("\n".join(sorted(errors)))
-    departures = Q7.intersection(map(tuple, meta["edges"]))
     print(f"{len(paths)} tracked paths, {len(meta['edges'])} references, {len(WARRANTS)} CI step warrants")
-    print(f"{len(departures)} Q7 references remain. Review SQL, configuration and runtime bindings separately.")
+    print("Review SQL, configuration and runtime bindings separately.")
 
 
 if __name__ == "__main__":

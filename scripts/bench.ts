@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { EvidenceReader } from '../src/journal/evidence.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { config, database, localModel, stateDir } from '../src/config.ts';
 import { inspect } from '../src/activity.ts';
@@ -21,8 +21,7 @@ const cold = process.argv[4] === 'cold';
 const count = cold ? 1 : Number(process.argv[4] ?? 24);
 assert.ok(Number.isInteger(count) && count >= 1 && count <= 48);
 const limit = capacity.parse({ workers, queue: 64 });
-const prod = new DatabaseSync(database, { readOnly: true });
-const live = () => prod.prepare("SELECT id FROM jobs WHERE held=1 OR status='queued'").get();
+const prod = new EvidenceReader(database);
 const status = async () => {
   const r = await fetch(new URL('/api/status', local.baseUrl), {
     headers: { authorization: 'Bearer ' + local.apiKey },
@@ -37,14 +36,14 @@ const status = async () => {
     active_requests: number;
   };
 };
-assert.ok(!live() && (await idle(local)) && (await systemPressure()) === 1, 'Host busy');
+assert.ok(!prod.live() && (await idle(local)) && (await systemPressure()) === 1, 'Host busy');
 const start = await status();
 assert.equal(start.loaded_models.includes(local.model), !cold, 'Check cold/warm state');
 const dir = mkdtempSync(join(stateDir, 'bench-'));
 const path = join(dir, 'measure.sqlite');
 const ledger = new Ledger(path, limit);
 const dispatch = new Dispatch(ledger, piExecutor(local, dir));
-const db = new DatabaseSync(path, { readOnly: true });
+const db = new EvidenceReader(path);
 const unwatch = watchCapacity(dispatch, ledger, local, workers);
 const summary = (values: number[]) => {
   const s = values.slice().sort((a, b) => a - b);
@@ -78,12 +77,9 @@ try {
     osLevel = 1,
     pressure = 0,
     samples = 0;
-  const snapshot = db.prepare(
-    'SELECT SUM(held) AS held,COUNT(ended) AS ends FROM tickets JOIN jobs ON job=id',
-  );
   while (true) {
-    const { held, ends } = snapshot.get()!;
-    maxHeld = Math.max(maxHeld, Number(held));
+    const { held, ends } = db.snapshot();
+    maxHeld = Math.max(maxHeld, held);
     if (ends === count) break;
     const s = await status();
     samples++;
@@ -96,15 +92,19 @@ try {
         pressure = Math.max(pressure, m.current_bytes / m.soft_bytes);
         peakFootprint = Math.max(peakFootprint, m.current_bytes);
       }
-      assert.ok(!live() && osLevel === 1 && pressure < 0.9, 'Stop load on pressure or live traffic');
+      assert.ok(
+        !prod.live() && osLevel === 1 && pressure < 0.9,
+        'Stop load on pressure or live traffic',
+      );
     }
     assert.ok(Date.now() - t0 < 200_000, 'time limit');
     await delay(100);
   }
   const after = await status();
-  const rows = db
-    .prepare('SELECT status,submitted,admitted,ended FROM tickets JOIN jobs ON job=id')
-    .all() as { status: string; submitted: number; admitted: number; ended: number }[];
+  const rows = db.timings().map(({ status, submitted, admitted, ended }) => {
+    assert.ok(admitted !== null && ended !== null, 'Incomplete timing record');
+    return { status, submitted, admitted, ended };
+  });
   const verified = rows.filter((row) => row.status === 'completed').length;
   const ms = Math.max(...rows.map((r) => r.ended)) - t0;
   const result = {
@@ -125,11 +125,7 @@ try {
     queueMs: summary(rows.map((r) => r.admitted - r.submitted)),
     serviceMs: summary(rows.map((r) => r.ended - r.admitted)),
     endToEndMs: summary(rows.map((r) => r.ended - r.submitted)),
-    releases: db
-      .prepare(
-        "SELECT json_extract(detail,'$.proof') AS proof, count(*) AS count FROM events WHERE kind='cleanup' GROUP BY proof",
-      )
-      .all(),
+    releases: db.releases(),
   };
   writeFileSync(join(dir, 'summary.json'), JSON.stringify(result));
   console.log(JSON.stringify(result));

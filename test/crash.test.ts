@@ -1,3 +1,4 @@
+import { releaseChecks } from '../scripts/operator/release.ts';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { once } from 'node:events';
@@ -65,6 +66,15 @@ test(
     assert.equal(d.get('b', other).status, 'completed');
     assert.equal(d.submit('a', order).status, 'unknown');
     assert.throws(() => process.kill(-ownPid, 0), { code: 'ESRCH' });
-    assert.ok(ledger.reconcile(victim));
+    assert.ok(
+      await ledger.reconcile(
+        victim,
+        releaseChecks({
+          model: 'demo',
+          baseUrl: 'http://127.0.0.1:' + addr.port + '/v1',
+          apiKey: 'test',
+        }),
+      ),
+    );
   },
 );

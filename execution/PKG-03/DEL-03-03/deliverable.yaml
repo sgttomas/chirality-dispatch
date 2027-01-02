@@ -1,6 +1,29 @@
 id: DEL-03-03
 name: Examine a correction
+code_paths:
+  - src/brief/materials.ts
+  - src/journal/materials.ts
+  - src/journal/tasks.ts
+  - src/threads/examine.ts
+  - src/service/catalogue.ts
+  - src/service/protocol.ts
+  - scripts/connection/task.ts
+  - docs/first-return.md
+checks:
+  - test/examine.test.ts
+  - test/materials.test.ts
+  - test/history.test.ts
+  - test/task-service.test.ts
+  - test/bridge.test.ts
+  - test/thread-reading.test.ts
+  - test/continuation.test.ts
 needs:
+  - from: DEL-01-05
+    condition: "Use the actual revisioned read result and its operation identity. A requested path or claimed quotation alone cannot establish the source passage."
+    when: "Before comparing the earlier and revised findings"
+  - from: DEL-01-04
+    condition: "The project bridge forwards the job reference on the same scoped connection and can assemble the cited event from its recorded sequence."
+    when: "When examining a returned quotation from either caller"
   - from: DEL-03-02
     condition: "Ordered selective reads expose complete tool results, worker messages and reported errors without changing the prompt."
     when: "Before tracing a finding"
